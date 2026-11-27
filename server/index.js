@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +33,8 @@ function makeAvatarDataUri(name, idx) {
 export function createAppServer(options = {}) {
   const port = options.port ?? (Number(process.env.PORT) || 3000);
   const dataDir = options.dataDir || path.join(ROOT_DIR, 'data');
-  const publicDir = options.publicDir || path.join(ROOT_DIR, 'public');
+  const distDir = path.join(ROOT_DIR, 'dist');
+  const publicDir = options.publicDir || (fs.existsSync(path.join(distDir, 'index.html')) ? distDir : path.join(ROOT_DIR, 'public'));
 
   const settingsStore = new SettingsStore(path.join(dataDir, 'settings.json'));
   const questionStore = new QuestionStore(path.join(dataDir, 'questions.json'));
@@ -41,6 +43,15 @@ export function createAppServer(options = {}) {
   const ttsService = new TtsService();
 
   const app = express();
+  const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', 'lvh.me', '::1', '[::1]']);
+  const hostOk = (h) => !h || LOCAL_HOSTS.has(String(h).replace(/:\d+$/, '').toLowerCase());
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (!hostOk(req.headers.host) || (origin && !hostOk(origin.replace(/^https?:\/\//, '')))) {
+      return res.status(403).end();
+    }
+    next();
+  });
   app.use(express.json({ limit: '5mb' }));
   app.use(express.static(publicDir));
 
@@ -50,6 +61,16 @@ export function createAppServer(options = {}) {
   let botCrowdTimer = null;
   let botCrowdEnabled = false;
   const recentLogs = [];
+  const stageClients = new Map(); // ws -> stageId
+
+  function getSpeakerInfo() {
+    const ids = [...stageClients.values()];
+    return { activeId: ids[ids.length - 1] ?? null, count: ids.length };
+  }
+
+  function broadcastSpeaker() {
+    broadcast('speaker', getSpeakerInfo());
+  }
 
   function pushLog(type, text) {
     const entry = {
@@ -113,15 +134,32 @@ export function createAppServer(options = {}) {
   engine.on('gift_event', (ge) => broadcast('gift_event', ge));
   engine.on('voice_announce', (va) => broadcast('voice_announce', va));
 
-  // WebSocket initial sync
+  // WebSocket initial sync & single-speaker stage registration
   wss.on('connection', (ws) => {
     ws.on('error', () => {
       // Ignore client socket errors
+    });
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg.type === 'register_stage' && msg.id) {
+          stageClients.set(ws, String(msg.id));
+          broadcastSpeaker();
+        }
+      } catch {
+        // Ignore malformed client messages
+      }
+    });
+    ws.on('close', () => {
+      if (stageClients.delete(ws)) {
+        broadcastSpeaker();
+      }
     });
     try {
       ws.send(JSON.stringify({ type: 'state', data: engine.getPublicState() }));
       ws.send(JSON.stringify({ type: 'tiktok_status', data: tiktok.getStatus() }));
       ws.send(JSON.stringify({ type: 'bot_status', data: { enabled: botCrowdEnabled } }));
+      ws.send(JSON.stringify({ type: 'speaker', data: getSpeakerInfo() }));
     } catch {
       // Ignore closed socket
     }
@@ -178,12 +216,16 @@ export function createAppServer(options = {}) {
     broadcast('bot_status', { enabled: botCrowdEnabled });
   }
 
-  // Page routes
-  app.get(['/', '/play'], (_req, res) => {
-    res.sendFile(path.join(publicDir, 'index.html'));
+  // Page routes (SPA fallback for React + Vite build)
+  app.get(['/', '/play', '/admin'], (_req, res) => {
+    const spaEntry = path.join(publicDir, 'index.html');
+    res.sendFile(spaEntry);
   });
-  app.get('/admin', (_req, res) => {
-    res.sendFile(path.join(publicDir, 'admin.html'));
+
+  app.post('/api/stage/reload', (_req, res) => {
+    broadcast('reload_stage', { at: Date.now() });
+    pushLog('system', 'Đã gửi lệnh tải lại màn hình live');
+    res.json({ ok: true, stages: stageClients.size });
   });
 
   // REST API
@@ -195,6 +237,7 @@ export function createAppServer(options = {}) {
       categories: questionStore.getCategories(),
       questionCount: questionStore.getAll().length,
       botCrowdEnabled,
+      speaker: getSpeakerInfo(),
       logs: recentLogs.slice(0, 20)
     });
   });
@@ -328,9 +371,13 @@ export function createAppServer(options = {}) {
 
   app.get('/api/tts', async (req, res) => {
     const text = String(req.query.text || '').trim();
-    const voice = String(req.query.voice || settingsStore.get().audio.ttsVoice || 'vi-VN-HoaiMyNeural');
+    const audioCfg = settingsStore.get().audio || {};
+    const voice = String(req.query.voice || audioCfg.ttsVoice || 'vi-VN-HoaiMyNeural');
+    const rate = req.query.rate !== undefined ? Number(req.query.rate) : (audioCfg.ttsRate ?? 1.05);
+    const pitch = String(req.query.pitch || audioCfg.ttsPitch || '-4%');
+    const hype = req.query.hype === '1' || req.query.hype === 'true';
     if (!text) return res.status(204).end();
-    const buffer = await ttsService.synthesize(text, voice);
+    const buffer = await ttsService.synthesize(text, voice, { rate, pitch, hype });
     if (!buffer) return res.status(204).end();
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=3600');

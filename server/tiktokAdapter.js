@@ -26,7 +26,7 @@ export class TikTokAdapter extends EventEmitter {
     super();
     this.connectionFactory = options.connectionFactory || ((username) => new TikTokLiveConnection(username, {
       processInitialData: false,
-      enableExtendedGiftInfo: true
+      enableExtendedGiftInfo: false
     }));
     this.connection = null;
     this.username = '';
@@ -101,7 +101,19 @@ export class TikTokAdapter extends EventEmitter {
     this._bindEvents(conn, seq);
 
     try {
-      await conn.connect();
+      if (typeof conn.fetchIsLive === 'function') {
+        const isLive = await conn.fetchIsLive().catch(() => true);
+        if (!isLive) {
+          throw new Error('TikTok báo tài khoản này CHƯA LIVE. Hãy bật Phát trực tiếp rồi mới kết nối.');
+        }
+      }
+      let connectTimer;
+      await Promise.race([
+        conn.connect(),
+        new Promise((_, reject) => {
+          connectTimer = setTimeout(() => reject(new Error('Quá 25 giây không vào được phòng live')), 25_000);
+        })
+      ]).finally(() => clearTimeout(connectTimer));
       if (this._connSeq !== seq || this.connection !== conn) {
         try { conn.disconnect(); } catch {}
         return { ok: false, error: 'Kết nối đã bị thay thế' };

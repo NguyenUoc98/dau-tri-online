@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     ttsEnabled: true,
     ttsVolume: 0.95,
     ttsVoice: 'vi-VN-HoaiMyNeural',
+    ttsRate: 1.05,
+    ttsPitch: '-4%',
     joinCooldownSec: 8
   }
 });
@@ -53,6 +55,10 @@ function normalizeSettings(raw = {}) {
       ttsVoice: typeof audioRaw.ttsVoice === 'string' && audioRaw.ttsVoice.trim()
         ? audioRaw.ttsVoice.trim()
         : DEFAULT_SETTINGS.audio.ttsVoice,
+      ttsRate: clampNumber(audioRaw.ttsRate, 0.75, 1.4, DEFAULT_SETTINGS.audio.ttsRate),
+      ttsPitch: typeof audioRaw.ttsPitch === 'string' && /^[+-]?\d{1,2}%$/.test(audioRaw.ttsPitch.trim())
+        ? audioRaw.ttsPitch.trim()
+        : DEFAULT_SETTINGS.audio.ttsPitch,
       joinCooldownSec: Math.round(clampNumber(audioRaw.joinCooldownSec, 2, 60, DEFAULT_SETTINGS.audio.joinCooldownSec))
     }
   };

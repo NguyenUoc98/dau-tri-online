@@ -16,6 +16,8 @@
     "ttsEnabled": true,
     "ttsVolume": 0.95,
     "ttsVoice": "vi-VN-HoaiMyNeural",
+    "ttsRate": 1.05,
+    "ttsPitch": "-4%",
     "joinCooldownSec": 8
   }
 }

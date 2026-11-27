@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { maskBanned, speakableName, GiftThanker } from './textFilter.js';
 
 export const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -53,6 +54,7 @@ export class GameEngine extends EventEmitter {
     this._lastJoinVoiceAt = -Infinity;
     this._pendingJoins = [];
     this._announcedUserIds = new Set();
+    this._giftThanker = new GiftThanker(30_000, 10);
   }
 
   _now() {
@@ -72,11 +74,12 @@ export class GameEngine extends EventEmitter {
 
   _ensurePlayer(userId, nickname, avatar = '') {
     const id = String(userId || nickname || 'anonymous');
+    const safeDisplay = maskBanned(nickname || 'Người chơi');
     let player = this.players.get(id);
     if (!player) {
       player = {
         userId: id,
-        nickname: String(nickname || 'Người chơi').trim() || 'Người chơi',
+        nickname: safeDisplay,
         avatar: String(avatar || ''),
         score: 0,
         streak: 0,
@@ -86,7 +89,7 @@ export class GameEngine extends EventEmitter {
       };
       this.players.set(id, player);
     } else {
-      if (nickname) player.nickname = String(nickname).trim() || player.nickname;
+      if (nickname) player.nickname = safeDisplay;
       if (avatar) player.avatar = String(avatar);
     }
     return player;
@@ -338,7 +341,7 @@ export class GameEngine extends EventEmitter {
     const top = this.getLeaderboard(5);
     if (top.length > 0 && top[0].score > 0) {
       this._emitVoice(
-        `Hiện tại ${top[0].nickname} đang dẫn đầu bảng xếp hạng với ${top[0].score} điểm!`,
+        `Hiện tại ${speakableName(top[0].nickname)} đang dẫn đầu bảng xếp hạng với ${top[0].score} điểm!`,
         'high',
         'leaderboard'
       );
@@ -354,12 +357,12 @@ export class GameEngine extends EventEmitter {
 
     const top = this.getLeaderboard(3);
     if (top.length > 0 && top[0].score > 0) {
-      let msg = `Chúc mừng nhà vô địch ${top[0].nickname} với ${top[0].score} điểm!`;
+      let msg = `^Chúc mừng nhà vô địch ${speakableName(top[0].nickname)} với ${top[0].score} điểm!`;
       if (top[1] && top[1].score > 0) {
-        msg += ` Về nhì là ${top[1].nickname}.`;
+        msg += ` | Về nhì là ${speakableName(top[1].nickname)}.`;
       }
       if (top[2] && top[2].score > 0) {
-        msg += ` Và hạng ba thuộc về ${top[2].nickname}!`;
+        msg += ` Và hạng ba thuộc về ${speakableName(top[2].nickname)}!`;
       }
       this._emitVoice(msg, 'high', 'podium');
     } else {
@@ -417,7 +420,7 @@ export class GameEngine extends EventEmitter {
         [wrongIndices[i], wrongIndices[j]] = [wrongIndices[j], wrongIndices[i]];
       }
       this.eliminatedIndices = wrongIndices.slice(0, 2).sort((a, b) => a - b);
-      this._emitVoice('Cả phòng đã đủ tim! Kích hoạt trợ giúp năm mươi năm mươi!', 'medium', 'fifty_fifty');
+      this._emitVoice('^Cả phòng đã đủ tim! Kích hoạt trợ giúp năm mươi năm mươi!', 'medium', 'fifty_fifty');
     }
 
     this.emit('like_progress', {
@@ -480,11 +483,15 @@ export class GameEngine extends EventEmitter {
     };
 
     this.emit('gift_event', payload);
-    this._emitVoice(
-      `Cảm ơn ${player.nickname} đã tặng ${payload.giftName}! ${effectText}`,
-      voicePriority,
-      'gift'
-    );
+    this._giftThanker.bigDiamonds = settings.giftMediumDiamonds;
+    if (this._giftThanker.shouldThank(player.userId, totalDiamonds, this._now())) {
+      const hypePrefix = tier === 'small' ? '' : '^';
+      this._emitVoice(
+        `${hypePrefix}Cảm ơn ${speakableName(player.nickname)} đã tặng ${payload.giftName}! ${effectText}`,
+        voicePriority,
+        'gift'
+      );
+    }
   }
 
   handleMemberJoin({ userId, nickname, avatar = '' }) {
@@ -509,10 +516,10 @@ export class GameEngine extends EventEmitter {
     this._lastJoinVoiceAt = now;
 
     if (batch.length === 1) {
-      this._emitVoice(`Chào mừng ${batch[0].nickname} vừa tham gia phòng đấu!`, 'low', 'join');
+      this._emitVoice(`Chào mừng ${speakableName(batch[0].nickname)} vừa tham gia phòng đấu!`, 'low', 'join');
     } else {
       const others = batch.length - 1;
-      this._emitVoice(`Chào mừng ${batch[0].nickname} và ${others} bạn mới vừa tham gia!`, 'low', 'join');
+      this._emitVoice(`Chào mừng ${speakableName(batch[0].nickname)} và ${others} bạn mới vừa tham gia!`, 'low', 'join');
     }
   }
 
