@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản Trị & Giả Lập — TikTok Live Kahoot!</title>
+  <link rel="stylesheet" href="/admin.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>🎮 TikTok Live Kahoot! — Bảng Quản Trị</h1>
+      <p class="subtitle">Điều khiển kết nối live, âm thanh, giọng MC, giả lập và kho câu hỏi tiếng Việt</p>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn btn-primary" href="/play" target="_blank">📱 Mở Màn Hình Game 9:16</a>
+      <button class="btn btn-secondary" id="copyPlayUrlBtn">📋 Copy link OBS</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- Left Column: Live Connection, Controls, Simulator & Live Preview -->
+    <section class="col">
+      <!-- 1. TikTok Live Connection -->
+      <div class="card">
+        <div class="card-head">
+          <h2>1. Kết nối TikTok Live</h2>
+          <span class="status-badge offline" id="tiktokStatusBadge">Chưa kết nối</span>
+        </div>
+        <div class="row">
+          <input type="text" id="tiktokUsername" placeholder="Nhập @username đang live (vd: @tenkenh)" />
+          <button class="btn btn-primary" id="connectBtn">Kết nối</button>
+          <button class="btn btn-danger" id="disconnectBtn">Ngắt</button>
+        </div>
+        <div class="hint" id="tiktokStatusText">Nhập @username TikTok đang phát trực tiếp để tự động đọc bình luận, thả tim và quà tặng.</div>
+      </div>
+
+      <!-- 2. Quick Game Controls -->
+      <div class="card">
+        <div class="card-head">
+          <h2>2. Điều khiển vòng lặp</h2>
+          <span class="status-badge info" id="gamePhaseBadge">Đang chạy</span>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-secondary" id="pauseBtn">⏸ Tạm dừng</button>
+          <button class="btn btn-secondary" id="resumeBtn">▶ Tiếp tục</button>
+          <button class="btn btn-secondary" id="skipBtn">⏭ Qua pha kế</button>
+          <button class="btn btn-danger" id="resetBtn">🔄 Reset trận mới</button>
+        </div>
+      </div>
+
+      <!-- 3. Live Simulator & Bot Crowd -->
+      <div class="card highlight-card">
+        <div class="card-head">
+          <h2>3. Bộ Giả Lập & Bot Khán Giả (Test ngay)</h2>
+          <button class="btn btn-accent" id="toggleBotBtn">🤖 Bật Bot Khán Giả</button>
+        </div>
+        <p class="hint">Thử ngay bình luận, thả tim 50/50, tặng quà và giọng MC mà không cần lên live thật.</p>
+
+        <div class="sim-section">
+          <label>Giả lập bình luận đáp án:</label>
+          <div class="row">
+            <input type="text" id="simName" placeholder="Tên người xem (để trống = ngẫu nhiên)" />
+          </div>
+          <div class="btn-group">
+            <button class="btn opt-a" data-sim-comment="A">Comment A</button>
+            <button class="btn opt-b" data-sim-comment="B">Comment B</button>
+            <button class="btn opt-c" data-sim-comment="C">Comment C</button>
+            <button class="btn opt-d" data-sim-comment="D">Comment D</button>
+          </div>
+        </div>
+
+        <div class="sim-section">
+          <label>Giả lập thả tim & người mới vào phòng:</label>
+          <div class="btn-group">
+            <button class="btn btn-secondary" data-sim-like="25">❤️ +25 Tim</button>
+            <button class="btn btn-secondary" data-sim-like="100">🔥 +100 Tim (Mở 50/50)</button>
+            <button class="btn btn-secondary" id="simMemberBtn">👋 Người mới vào phòng</button>
+            <button class="btn btn-secondary" id="simVoiceBtn">🎙️ Thử giọng MC</button>
+          </div>
+        </div>
+
+        <div class="sim-section">
+          <label>Giả lập tặng quà:</label>
+          <div class="btn-group">
+            <button class="btn btn-secondary" data-sim-gift="Hoa hồng|1">🌹 Quà nhỏ (1 xu • x2)</button>
+            <button class="btn btn-secondary" data-sim-gift="Gấu bông|25">🧸 Quà vừa (25 xu • x3 +5s)</button>
+            <button class="btn btn-accent" data-sim-gift="Sư tử|200">🦁 Quà lớn (200 xu • x5 + Khiên)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Live Event Log -->
+      <div class="card">
+        <div class="card-head">
+          <h2>Nhật ký sự kiện trực tiếp</h2>
+        </div>
+        <div class="log-box" id="logBox"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Settings (Game + Audio/TTS) & Question Bank -->
+    <section class="col">
+      <!-- 5. Game & Audio Settings -->
+      <div class="card">
+        <div class="card-head">
+          <h2>4. Cài đặt Game, Âm thanh & Giọng MC</h2>
+          <button class="btn btn-primary" id="saveSettingsBtn">💾 Lưu cài đặt</button>
+        </div>
+
+        <div class="form-grid">
+          <label>Thời gian hỏi (giây)<input type="number" id="setQuestionSec" min="5" max="120" /></label>
+          <label>Thời gian mở đáp án (giây)<input type="number" id="setRevealSec" min="2" max="30" /></label>
+          <label>Thời gian bảng xếp hạng (giây)<input type="number" id="setLbSec" min="2" max="30" /></label>
+          <label>Thời gian Podium Top 3 (giây)<input type="number" id="setPodiumSec" min="3" max="60" /></label>
+          <label>Số câu mỗi trận<input type="number" id="setQuestionsPerMatch" min="1" max="50" /></label>
+          <label>Mốc tim mở 50/50<input type="number" id="setLikeTarget" min="5" max="100000" /></label>
+          <label>Mốc xu Quà vừa (x3 +5s)<input type="number" id="setGiftMed" min="2" max="10000" /></label>
+          <label>Mốc xu Quà lớn (x5 + Khiên)<input type="number" id="setGiftLarge" min="5" max="100000" /></label>
+        </div>
+
+        <hr class="divider" />
+        <h3 class="subhead">🔊 Âm thanh & Giọng đọc MC tiếng Việt</h3>
+
+        <div class="audio-grid">
+          <div class="audio-row">
+            <label class="check-label"><input type="checkbox" id="setBgmEnabled" /> Nhạc nền kiểu Kahoot!</label>
+            <input type="range" id="setBgmVol" min="0" max="1" step="0.05" />
+          </div>
+          <div class="audio-row">
+            <label class="check-label"><input type="checkbox" id="setSfxEnabled" /> Nhạc hiệu ứng (SFX)</label>
+            <input type="range" id="setSfxVol" min="0" max="1" step="0.05" />
+          </div>
+          <div class="audio-row">
+            <label class="check-label"><input type="checkbox" id="setTtsEnabled" /> Giọng đọc MC (TTS)</label>
+            <input type="range" id="setTtsVol" min="0" max="1" step="0.05" />
+          </div>
+          <div class="form-grid" style="margin-top:8px">
+            <label>Giọng đọc MC
+              <select id="setTtsVoice">
+                <option value="vi-VN-HoaiMyNeural">Nữ — Hoài My (Neural TikTok)</option>
+                <option value="vi-VN-NamMinhNeural">Nam — Nam Minh (Neural TikTok)</option>
+              </select>
+            </label>
+            <label>Giãn cách chào người mới (giây)
+              <input type="number" id="setJoinCooldown" min="2" max="60" />
+            </label>
+          </div>
+        </div>
+
+        <hr class="divider" />
+        <h3 class="subhead">📚 Chủ đề đang bật (để trống = chơi tất cả)</h3>
+        <div class="category-chips" id="categoryCheckboxes"></div>
+      </div>
+
+      <!-- 6. Question Bank Manager -->
+      <div class="card">
+        <div class="card-head">
+          <h2>5. Kho Câu Hỏi Nội Bộ (<span id="questionCountLabel">0</span> câu)</h2>
+        </div>
+
+        <!-- Add single question -->
+        <details class="accordion">
+          <summary>➕ Thêm câu hỏi mới</summary>
+          <div class="accordion-body">
+            <div class="form-grid">
+              <label>Chủ đề<input type="text" id="newQCat" value="Kiến thức chung" /></label>
+              <label>Đáp án đúng
+                <select id="newQCorrect">
+                  <option value="0">A</option>
+                  <option value="1">B</option>
+                  <option value="2">C</option>
+                  <option value="3">D</option>
+                </select>
+              </label>
+            </div>
+            <label class="full-label">Câu hỏi<input type="text" id="newQText" placeholder="Nhập nội dung câu hỏi..." /></label>
+            <div class="form-grid">
+              <label>Đáp án A<input type="text" id="newQOpt0" /></label>
+              <label>Đáp án B<input type="text" id="newQOpt1" /></label>
+              <label>Đáp án C<input type="text" id="newQOpt2" /></label>
+              <label>Đáp án D<input type="text" id="newQOpt3" /></label>
+            </div>
+            <button class="btn btn-primary" id="addQuestionBtn" style="margin-top:10px">Thêm vào kho</button>
+          </div>
+        </details>
+
+        <!-- Bulk Import JSON / CSV -->
+        <details class="accordion">
+          <summary>📥 Nhập hàng loạt (JSON hoặc CSV)</summary>
+          <div class="accordion-body">
+            <p class="hint">Định dạng CSV: <code>category,question,optionA,optionB,optionC,optionD,correct</code> (cột correct dùng A/B/C/D hoặc 1–4).</p>
+            <div class="row" style="margin:8px 0">
+              <select id="importFormat">
+                <option value="csv">CSV</option>
+                <option value="json">JSON</option>
+              </select>
+              <input type="file" id="importFileInput" accept=".csv,.json,.txt" />
+            </div>
+            <textarea id="importText" rows="4" placeholder="Dán nội dung CSV hoặc JSON vào đây..."></textarea>
+            <button class="btn btn-primary" id="importBtn" style="margin-top:8px">Nhập câu hỏi</button>
+            <div class="hint" id="importResult"></div>
+          </div>
+        </details>
+
+        <!-- Search & List -->
+        <div class="row" style="margin:12px 0 8px">
+          <input type="text" id="searchQInput" placeholder="🔍 Tìm câu hỏi hoặc chủ đề..." />
+        </div>
+        <div class="question-list" id="questionList"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>
