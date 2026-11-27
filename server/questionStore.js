@@ -1,0 +1,272 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+export function parseCorrectIndex(val) {
+  if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 3) {
+    return val;
+  }
+  const str = String(val ?? '').trim().toUpperCase();
+  if (str === 'A') return 0;
+  if (str === 'B') return 1;
+  if (str === 'C') return 2;
+  if (str === 'D') return 3;
+  if (str === '0') return 0;
+  if (str === '1') return 0;
+  if (str === '2') return 1;
+  if (str === '3') return 2;
+  if (str === '4') return 3;
+  return -1;
+}
+
+export function validateQuestion(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Dữ liệu câu hỏi không hợp lệ' };
+  }
+  const question = String(raw.question ?? '').trim();
+  if (!question) {
+    return { ok: false, error: 'Nội dung câu hỏi không được để trống' };
+  }
+  if (!Array.isArray(raw.options) || raw.options.length !== 4) {
+    return { ok: false, error: 'Câu hỏi phải có đúng 4 đáp án' };
+  }
+  const options = raw.options.map(o => String(o ?? '').trim());
+  if (options.some(o => !o)) {
+    return { ok: false, error: 'Cả 4 đáp án đều phải có nội dung' };
+  }
+  const correctIndex = typeof raw.correctIndex === 'number'
+    ? (Number.isInteger(raw.correctIndex) && raw.correctIndex >= 0 && raw.correctIndex <= 3 ? raw.correctIndex : -1)
+    : parseCorrectIndex(raw.correctIndex);
+  if (correctIndex < 0 || correctIndex > 3) {
+    return { ok: false, error: 'Đáp án đúng phải là A/B/C/D hoặc 0–3' };
+  }
+  const category = String(raw.category ?? 'Kiến thức chung').trim() || 'Kiến thức chung';
+  return {
+    ok: true,
+    value: {
+      id: raw.id ? String(raw.id).trim() : `q-${crypto.randomBytes(4).toString('hex')}`,
+      category,
+      question,
+      options,
+      correctIndex
+    }
+  };
+}
+
+function parseCsvLine(line) {
+  const fields = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      fields.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current.trim());
+  return fields;
+}
+
+export function parseCsvQuestions(csvText) {
+  const lines = String(csvText ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  const valid = [];
+  const errors = [];
+
+  if (lines.length === 0) {
+    return { valid, errors };
+  }
+
+  let startIdx = 0;
+  const firstFields = parseCsvLine(lines[0]).map(f => f.toLowerCase());
+  if (firstFields[0] === 'category' && firstFields[1] === 'question') {
+    startIdx = 1;
+  }
+
+  for (let i = startIdx; i < lines.length; i++) {
+    const cols = parseCsvLine(lines[i]);
+    if (cols.length < 7) {
+      errors.push(`Dòng ${i + 1}: Thiếu cột (cần 7 cột)`);
+      continue;
+    }
+    const [category, question, optA, optB, optC, optD, correctRaw] = cols;
+    const correctIndex = parseCorrectIndex(correctRaw);
+    const check = validateQuestion({
+      category,
+      question,
+      options: [optA, optB, optC, optD],
+      correctIndex
+    });
+    if (check.ok) {
+      valid.push(check.value);
+    } else {
+      errors.push(`Dòng ${i + 1}: ${check.error}`);
+    }
+  }
+
+  return { valid, errors };
+}
+
+function shuffleArray(items) {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export class QuestionStore {
+  constructor(filePath) {
+    this.filePath = filePath;
+    this.questions = this._load();
+    this._deck = [];
+    this._deckKey = '';
+  }
+
+  _load() {
+    try {
+      if (fs.existsSync(this.filePath)) {
+        const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
+        if (Array.isArray(raw)) {
+          return raw
+            .map(item => validateQuestion(item))
+            .filter(r => r.ok)
+            .map(r => r.value);
+        }
+      }
+    } catch {
+      // Return empty array if corrupted
+    }
+    return [];
+  }
+
+  _save() {
+    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
+    fs.writeFileSync(this.filePath, JSON.stringify(this.questions, null, 2), 'utf8');
+  }
+
+  _resetDeck() {
+    this._deck = [];
+    this._deckKey = '';
+  }
+
+  getAll() {
+    return structuredClone(this.questions);
+  }
+
+  getCategories() {
+    return [...new Set(this.questions.map(q => q.category))];
+  }
+
+  add(raw) {
+    const check = validateQuestion(raw);
+    if (!check.ok) throw new Error(check.error);
+    this.questions.push(check.value);
+    this._save();
+    this._resetDeck();
+    return structuredClone(check.value);
+  }
+
+  update(id, partial) {
+    const idx = this.questions.findIndex(q => q.id === id);
+    if (idx === -1) return null;
+    const merged = { ...this.questions[idx], ...partial, id };
+    const check = validateQuestion(merged);
+    if (!check.ok) throw new Error(check.error);
+    this.questions[idx] = check.value;
+    this._save();
+    this._resetDeck();
+    return structuredClone(check.value);
+  }
+
+  remove(id) {
+    const idx = this.questions.findIndex(q => q.id === id);
+    if (idx === -1) return false;
+    this.questions.splice(idx, 1);
+    this._save();
+    this._resetDeck();
+    return true;
+  }
+
+  importJson(items) {
+    if (!Array.isArray(items)) {
+      throw new Error('Dữ liệu JSON phải là một mảng câu hỏi');
+    }
+    const errors = [];
+    let added = 0;
+    for (let i = 0; i < items.length; i++) {
+      const check = validateQuestion(items[i]);
+      if (check.ok) {
+        this.questions.push(check.value);
+        added++;
+      } else {
+        errors.push(`Mục ${i + 1}: ${check.error}`);
+      }
+    }
+    if (added > 0) {
+      this._save();
+      this._resetDeck();
+    }
+    return { added, skipped: errors.length, errors };
+  }
+
+  importCsv(csvText) {
+    const { valid, errors } = parseCsvQuestions(csvText);
+    for (const q of valid) {
+      this.questions.push(q);
+    }
+    if (valid.length > 0) {
+      this._save();
+      this._resetDeck();
+    }
+    return { added: valid.length, skipped: errors.length, errors };
+  }
+
+  nextQuestion(enabledCategories = []) {
+    if (this.questions.length === 0) return null;
+
+    const filter = Array.isArray(enabledCategories) && enabledCategories.length > 0
+      ? [...enabledCategories].sort()
+      : [];
+    const key = filter.join('|');
+
+    if (this._deckKey !== key || this._deck.length === 0) {
+      let pool = filter.length > 0
+        ? this.questions.filter(q => filter.includes(q.category))
+        : this.questions;
+      if (pool.length === 0) {
+        pool = this.questions;
+      }
+      this._deck = shuffleArray(pool.map(q => q.id));
+      this._deckKey = key;
+    }
+
+    const nextId = this._deck.shift();
+    const found = this.questions.find(q => q.id === nextId);
+    if (!found) {
+      this._resetDeck();
+      return structuredClone(this.questions[0]);
+    }
+    return structuredClone(found);
+  }
+}

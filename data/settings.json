@@ -1,0 +1,21 @@
+{
+  "questionDurationSec": 20,
+  "revealDurationSec": 5,
+  "leaderboardDurationSec": 6,
+  "podiumDurationSec": 10,
+  "questionsPerMatch": 10,
+  "likeTarget": 100,
+  "giftMediumDiamonds": 10,
+  "giftLargeDiamonds": 100,
+  "enabledCategories": [],
+  "audio": {
+    "bgmEnabled": true,
+    "bgmVolume": 0.35,
+    "sfxEnabled": true,
+    "sfxVolume": 0.75,
+    "ttsEnabled": true,
+    "ttsVolume": 0.95,
+    "ttsVoice": "vi-VN-HoaiMyNeural",
+    "joinCooldownSec": 8
+  }
+}
