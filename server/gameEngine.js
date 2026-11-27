@@ -131,7 +131,17 @@ export class GameEngine extends EventEmitter {
   skipPhase() {
     if (!this.running) return;
     this.paused = false;
+    if (this.phase === 'IDLE') {
+      this._startNextQuestion();
+      return;
+    }
     this._advancePhase();
+  }
+
+  tryResumeFromIdle() {
+    if (this.running && this.phase === 'IDLE') {
+      this._startNextQuestion();
+    }
   }
 
   resetMatch() {
@@ -154,6 +164,7 @@ export class GameEngine extends EventEmitter {
     this._flushPendingJoinsIfReady();
     if (this.paused) return;
 
+    if (this.phase === 'IDLE') return;
     const now = this._now();
     if (now >= this.phaseEndsAt) {
       this._advancePhase();
@@ -185,9 +196,17 @@ export class GameEngine extends EventEmitter {
     } else if (this.phase === 'LEADERBOARD') {
       this._startNextQuestion();
     } else if (this.phase === 'PODIUM') {
-      this.players.clear();
+      // Reset match scores & streaks, but preserve queued gift multipliers & streak shields sent during PODIUM
+      for (const [uid, p] of this.players.entries()) {
+        p.score = 0;
+        p.streak = 0;
+        p.lastDelta = 0;
+        p.correctCount = 0;
+        if (p.streakShields <= 0 && !this.nextQuestionMultipliers.has(uid)) {
+          this.players.delete(uid);
+        }
+      }
       this.currentQuestionMultipliers.clear();
-      this.nextQuestionMultipliers.clear();
       this._announcedUserIds.clear();
       this.questionNumber = 0;
       this.matchNumber += 1;
@@ -351,7 +370,7 @@ export class GameEngine extends EventEmitter {
   }
 
   handleComment({ userId, nickname, avatar = '', comment = '' }) {
-    if (!this.running || this.phase !== 'QUESTION' || !this.currentQuestion) return false;
+    if (!this.running || this.paused || this.phase !== 'QUESTION' || !this.currentQuestion) return false;
     const optionIndex = parseAnswer(comment);
     if (optionIndex === null) return false;
 
@@ -381,7 +400,7 @@ export class GameEngine extends EventEmitter {
   }
 
   handleLike({ likeCount = 1 }) {
-    if (!this.running || this.phase !== 'QUESTION' || !this.currentQuestion) return;
+    if (!this.running || this.paused || this.phase !== 'QUESTION' || !this.currentQuestion) return;
     const count = Math.max(1, Math.round(Number(likeCount) || 1));
     this.likes += count;
 
@@ -435,6 +454,9 @@ export class GameEngine extends EventEmitter {
         this.timeExtendedThisQuestion = true;
         this.phaseEndsAt += 5000;
         this.questionTotalMs += 5000;
+        if (this.paused) {
+          this.pausedRemainingMs += 5000;
+        }
         effectText = 'Nhân x3 điểm + Thêm 5 giây!';
       }
       voicePriority = 'high';

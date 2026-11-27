@@ -99,7 +99,10 @@ function renderQuestions() {
           ).join(' &nbsp;|&nbsp; ')}
         </div>
       </div>
-      <button class="btn btn-danger" style="padding:5px 9px;font-size:11px" data-del-id="${escapeHtml(q.id)}">Xóa</button>
+      <div style="display:flex;gap:6px;flex-shrink:0">
+        <button class="btn btn-secondary" style="padding:5px 9px;font-size:11px" data-edit-id="${escapeHtml(q.id)}">Sửa</button>
+        <button class="btn btn-danger" style="padding:5px 9px;font-size:11px" data-del-id="${escapeHtml(q.id)}">Xóa</button>
+      </div>
     </div>
   `).join('');
 }
@@ -281,12 +284,19 @@ $('importBtn').addEventListener('click', async () => {
       method: 'POST',
       body: JSON.stringify({ format, content })
     });
-    $('importResult').textContent = `Đã nhập ${res.added} câu hỏi, bỏ qua ${res.skipped} dòng lỗi.`;
+    const errPreview = (res.errors && res.errors.length > 0)
+      ? ` Lỗi: ${res.errors.slice(0, 3).join('; ')}${res.errors.length > 3 ? '...' : ''}`
+      : '';
+    $('importResult').textContent = `Đã nhập ${res.added} câu hỏi, bỏ qua ${res.skipped} dòng lỗi.${errPreview}`;
     const qData = await api('/api/questions');
     allQuestions = qData.questions || [];
     allCategories = qData.categories || [];
     renderQuestions();
-    showToast(`Nhập thành công ${res.added} câu hỏi!`);
+    if (res.added > 0) {
+      showToast(`Nhập thành công ${res.added} câu hỏi!`);
+    } else {
+      showToast('Không có câu hỏi hợp lệ nào được nhập!', true);
+    }
   } catch (err) {
     showToast(err.message, true);
   }
@@ -295,6 +305,44 @@ $('importBtn').addEventListener('click', async () => {
 $('searchQInput').addEventListener('input', renderQuestions);
 
 $('questionList').addEventListener('click', async (ev) => {
+  const editBtn = ev.target.closest('[data-edit-id]');
+  if (editBtn) {
+    const q = allQuestions.find(item => item.id === editBtn.dataset.editId);
+    if (!q) return;
+    const question = prompt('Sửa nội dung câu hỏi:', q.question);
+    if (question === null) return;
+    const category = prompt('Sửa chủ đề:', q.category);
+    if (category === null) return;
+    const optA = prompt('Đáp án A:', q.options[0]);
+    if (optA === null) return;
+    const optB = prompt('Đáp án B:', q.options[1]);
+    if (optB === null) return;
+    const optC = prompt('Đáp án C:', q.options[2]);
+    if (optC === null) return;
+    const optD = prompt('Đáp án D:', q.options[3]);
+    if (optD === null) return;
+    const corr = prompt('Đáp án đúng (A, B, C hoặc D):', LETTERS[q.correctIndex]);
+    if (corr === null) return;
+    try {
+      const updated = await api(`/api/questions/${encodeURIComponent(q.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          category: category.trim(),
+          question: question.trim(),
+          options: [optA.trim(), optB.trim(), optC.trim(), optD.trim()],
+          correctIndex: corr.trim().toUpperCase()
+        })
+      });
+      const idx = allQuestions.findIndex(item => item.id === q.id);
+      if (idx !== -1) allQuestions[idx] = updated;
+      renderQuestions();
+      showToast('Đã cập nhật câu hỏi!');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+    return;
+  }
+
   const btn = ev.target.closest('[data-del-id]');
   if (!btn) return;
   const id = btn.dataset.delId;

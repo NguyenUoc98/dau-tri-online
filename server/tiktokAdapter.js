@@ -3,13 +3,19 @@ import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-co
 
 function extractUser(data = {}) {
   const u = data.user || data;
-  const userId = String(u.userId || u.uniqueId || data.userId || data.uniqueId || 'anon');
-  const nickname = String(u.nickname || data.nickname || u.uniqueId || data.uniqueId || 'Người xem').trim();
+  const userId = String(
+    u.id || u.userId || u.uniqueId || u.displayId ||
+    data.userId || data.uniqueId || 'anon'
+  );
+  const nickname = String(
+    u.nickname || data.nickname || u.displayId || u.uniqueId || data.uniqueId || 'Người xem'
+  ).trim();
   const avatar = String(
     data.profilePictureUrl ||
     u.profilePictureUrl ||
     u.profilePicture?.url?.[0] ||
     u.avatarThumb?.urlList?.[0] ||
+    u.avatarThumb?.url?.[0] ||
     ''
   );
   return { userId, nickname, avatar };
@@ -31,6 +37,7 @@ export class TikTokAdapter extends EventEmitter {
     this._manualDisconnect = false;
     this._reconnectAttempts = 0;
     this._reconnectTimer = null;
+    this._connSeq = 0;
     this.maxReconnectAttempts = options.maxReconnectAttempts ?? 5;
   }
 
@@ -55,6 +62,20 @@ export class TikTokAdapter extends EventEmitter {
     }
   }
 
+  _scheduleReconnect() {
+    if (this._manualDisconnect || !this.username || this._reconnectAttempts >= this.maxReconnectAttempts) {
+      return;
+    }
+    this._reconnectAttempts += 1;
+    const delayMs = Math.min(15_000, 3000 * this._reconnectAttempts);
+    this._clearReconnect();
+    this._reconnectTimer = setTimeout(() => {
+      if (!this._manualDisconnect && this.username) {
+        this._connectInternal(this.username, true);
+      }
+    }, delayMs);
+  }
+
   async connect(rawUsername) {
     const clean = String(rawUsername || '').trim().replace(/^@+/, '');
     if (!clean) {
@@ -62,19 +83,29 @@ export class TikTokAdapter extends EventEmitter {
       this._emitStatus();
       return { ok: false, error: this.error };
     }
+    this._reconnectAttempts = 0;
+    return this._connectInternal(clean, false);
+  }
 
-    this.disconnect();
+  async _connectInternal(clean, isReconnect) {
+    this._teardownCurrentConnection();
     this._manualDisconnect = false;
     this.username = clean;
     this.connecting = true;
     this.error = null;
+    const seq = ++this._connSeq;
     this._emitStatus();
 
+    const conn = this.connectionFactory(clean);
+    this.connection = conn;
+    this._bindEvents(conn, seq);
+
     try {
-      const conn = this.connectionFactory(clean);
-      this.connection = conn;
-      this._bindEvents(conn);
       await conn.connect();
+      if (this._connSeq !== seq || this.connection !== conn) {
+        try { conn.disconnect(); } catch {}
+        return { ok: false, error: 'Kết nối đã bị thay thế' };
+      }
       this.connected = true;
       this.connecting = false;
       this._reconnectAttempts = 0;
@@ -82,15 +113,22 @@ export class TikTokAdapter extends EventEmitter {
       this._emitStatus();
       return { ok: true, status: this.getStatus() };
     } catch (err) {
+      if (this._connSeq !== seq || this.connection !== conn) {
+        return { ok: false, error: 'Kết nối đã bị thay thế' };
+      }
       this.connected = false;
       this.connecting = false;
-      this.error = err?.message || 'Không thể kết nối TikTok Live (kiểm tra kênh có đang live không)';
+      this.error = err?.exception?.message || err?.message || 'Không thể kết nối TikTok Live (kiểm tra kênh có đang live không)';
       this._emitStatus();
+      if (isReconnect) {
+        this._scheduleReconnect();
+      }
       return { ok: false, error: this.error };
     }
   }
 
-  _bindEvents(conn) {
+  _bindEvents(conn, seq) {
+    const isStale = () => this._connSeq !== seq || this.connection !== conn;
     const chatEvent = WebcastEvent?.CHAT || 'chat';
     const likeEvent = WebcastEvent?.LIKE || 'like';
     const giftEvent = WebcastEvent?.GIFT || 'gift';
@@ -101,9 +139,10 @@ export class TikTokAdapter extends EventEmitter {
     const errorEvent = ControlEvent?.ERROR || 'error';
 
     conn.on(chatEvent, (data) => {
+      if (isStale()) return;
       try {
         const user = extractUser(data);
-        const comment = String(data?.comment || '').trim();
+        const comment = String(data?.content ?? data?.comment ?? '').trim();
         if (comment) {
           this.emit('comment', { ...user, comment });
         }
@@ -113,9 +152,10 @@ export class TikTokAdapter extends EventEmitter {
     });
 
     conn.on(likeEvent, (data) => {
+      if (isStale()) return;
       try {
         const user = extractUser(data);
-        const likeCount = Math.max(1, Number(data?.likeCount) || 1);
+        const likeCount = Math.max(1, Number(data?.count ?? data?.likeCount) || 1);
         this.emit('like', { ...user, likeCount });
       } catch {
         // Ignore malformed like event
@@ -123,15 +163,22 @@ export class TikTokAdapter extends EventEmitter {
     });
 
     conn.on(giftEvent, (data) => {
+      if (isStale()) return;
       try {
-        // TikTok streakable gifts (giftType === 1): wait until repeatEnd === true to avoid double-counting
-        const giftType = data?.giftType ?? data?.giftDetails?.giftType ?? 0;
+        const giftType = data?.gift?.type ?? data?.extendedGiftInfo?.type ?? data?.giftType ?? data?.giftDetails?.giftType ?? 0;
         if (giftType === 1 && !data?.repeatEnd) {
           return;
         }
         const user = extractUser(data);
-        const giftName = String(data?.giftName || data?.giftDetails?.giftName || 'Quà tặng');
-        const diamondCount = Math.max(1, Number(data?.diamondCount ?? data?.giftDetails?.diamondCount) || 1);
+        const giftName = String(
+          data?.gift?.name || data?.extendedGiftInfo?.name || data?.giftName || data?.giftDetails?.giftName || 'Quà tặng'
+        );
+        const diamondCount = Math.max(
+          1,
+          Number(
+            data?.gift?.diamondCount ?? data?.extendedGiftInfo?.diamond_count ?? data?.diamondCount ?? data?.giftDetails?.diamondCount
+          ) || 1
+        );
         const repeatCount = Math.max(1, Number(data?.repeatCount) || 1);
         this.emit('gift', { ...user, giftName, diamondCount, repeatCount });
       } catch {
@@ -140,6 +187,7 @@ export class TikTokAdapter extends EventEmitter {
     });
 
     conn.on(memberEvent, (data) => {
+      if (isStale()) return;
       try {
         const user = extractUser(data);
         this.emit('member', user);
@@ -149,8 +197,9 @@ export class TikTokAdapter extends EventEmitter {
     });
 
     conn.on(roomUserEvent, (data) => {
+      if (isStale()) return;
       try {
-        const count = Number(data?.viewerCount);
+        const count = Number(data?.total ?? data?.viewerCount);
         if (Number.isFinite(count) && count >= 0) {
           this.viewerCount = count;
           this._emitStatus();
@@ -161,44 +210,44 @@ export class TikTokAdapter extends EventEmitter {
     });
 
     conn.on(streamEndEvent, () => {
+      if (isStale()) return;
+      this._manualDisconnect = true;
+      this._clearReconnect();
       this.connected = false;
+      this.connecting = false;
       this.error = 'Phiên livestream đã kết thúc';
       this._emitStatus();
     });
 
     conn.on(disconnectedEvent, () => {
+      if (isStale()) return;
       this.connected = false;
       this.connecting = false;
       this._emitStatus();
-      if (!this._manualDisconnect && this.username && this._reconnectAttempts < this.maxReconnectAttempts) {
-        this._reconnectAttempts += 1;
-        const delayMs = Math.min(15_000, 3000 * this._reconnectAttempts);
-        this._clearReconnect();
-        this._reconnectTimer = setTimeout(() => {
-          if (!this._manualDisconnect && this.username) {
-            this.connect(this.username);
-          }
-        }, delayMs);
-      }
+      this._scheduleReconnect();
     });
 
     conn.on(errorEvent, (err) => {
-      this.error = err?.message || 'Lỗi kết nối TikTok Live';
+      if (isStale()) return;
+      this.error = err?.exception?.message || err?.message || err?.info || 'Lỗi kết nối TikTok Live';
       this._emitStatus();
     });
   }
 
-  disconnect() {
-    this._manualDisconnect = true;
+  _teardownCurrentConnection() {
     this._clearReconnect();
     if (this.connection) {
-      try {
-        this.connection.disconnect();
-      } catch {
-        // Safe cleanup
-      }
+      const old = this.connection;
       this.connection = null;
+      try { old.removeAllListeners?.(); } catch {}
+      try { old.disconnect?.(); } catch {}
     }
+  }
+
+  disconnect() {
+    this._manualDisconnect = true;
+    this._connSeq += 1;
+    this._teardownCurrentConnection();
     this.connected = false;
     this.connecting = false;
     this.viewerCount = 0;

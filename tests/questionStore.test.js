@@ -68,8 +68,8 @@ test('QuestionStore CRUD persists to file and nextQuestion shuffles without repe
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('parseCsvQuestions parses quoted commas, A-D / 1-4 / 0-3 answers, and skips bad rows', () => {
-  const csv = [
+test('parseCsvQuestions strips UTF-8 BOM, parses quoted commas, A-D / 1-4 / 0-3 answers, and skips bad rows', () => {
+  const csv = '\uFEFF' + [
     'category,question,optionA,optionB,optionC,optionD,correct',
     'Địa lý,"Thành phố nào có biệt danh ""Thành phố hoa phượng đỏ""?",Hà Nội,Hải Phòng,Đà Nẵng,Cần Thơ,B',
     'Đố mẹo,"1 + 1, nếu tính vui, bằng mấy?",1,2,3,11,2',

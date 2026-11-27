@@ -66,10 +66,18 @@ export function createAppServer(options = {}) {
     const payload = JSON.stringify({ type, data });
     for (const client of wss.clients) {
       if (client.readyState === 1) {
-        client.send(payload);
+        try {
+          client.send(payload);
+        } catch {
+          // Ignore send errors on closing sockets
+        }
       }
     }
   }
+
+  wss.on('error', () => {
+    // Prevent unhandled server WS error crashes
+  });
 
   // Wire TikTok events -> GameEngine
   tiktok.on('comment', (e) => {
@@ -107,9 +115,16 @@ export function createAppServer(options = {}) {
 
   // WebSocket initial sync
   wss.on('connection', (ws) => {
-    ws.send(JSON.stringify({ type: 'state', data: engine.getPublicState() }));
-    ws.send(JSON.stringify({ type: 'tiktok_status', data: tiktok.getStatus() }));
-    ws.send(JSON.stringify({ type: 'bot_status', data: { enabled: botCrowdEnabled } }));
+    ws.on('error', () => {
+      // Ignore client socket errors
+    });
+    try {
+      ws.send(JSON.stringify({ type: 'state', data: engine.getPublicState() }));
+      ws.send(JSON.stringify({ type: 'tiktok_status', data: tiktok.getStatus() }));
+      ws.send(JSON.stringify({ type: 'bot_status', data: { enabled: botCrowdEnabled } }));
+    } catch {
+      // Ignore closed socket
+    }
   });
 
   // Bot crowd simulator
@@ -227,6 +242,7 @@ export function createAppServer(options = {}) {
   app.post('/api/questions', (req, res) => {
     try {
       const created = questionStore.add(req.body);
+      engine.tryResumeFromIdle();
       res.status(201).json(created);
     } catch (err) {
       res.status(400).json({ error: err.message });
@@ -254,10 +270,12 @@ export function createAppServer(options = {}) {
       const { format, content } = req.body || {};
       if (format === 'csv') {
         const result = questionStore.importCsv(String(content || ''));
+        if (result.added > 0) engine.tryResumeFromIdle();
         return res.json(result);
       }
       const items = typeof content === 'string' ? JSON.parse(content) : content;
       const result = questionStore.importJson(items);
+      if (result.added > 0) engine.tryResumeFromIdle();
       res.json(result);
     } catch (err) {
       res.status(400).json({ error: err.message || 'Lỗi nhập dữ liệu câu hỏi' });

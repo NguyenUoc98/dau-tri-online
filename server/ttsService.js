@@ -5,6 +5,16 @@ const ALLOWED_VOICES = new Set([
   'vi-VN-NamMinhNeural'
 ]);
 
+export function escapeXml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&apos;'
+  }[ch]));
+}
+
 export class TtsService {
   constructor(options = {}) {
     this.maxCacheEntries = options.maxCacheEntries || 100;
@@ -39,10 +49,13 @@ export class TtsService {
     }
 
     const tts = new MsEdgeTTS();
+    let timeoutId;
     try {
       const result = await Promise.race([
-        this._generateBuffer(tts, text, voice),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('TTS_TIMEOUT')), this.timeoutMs))
+        this._generateBuffer(tts, escapeXml(text), voice),
+        new Promise((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('TTS_TIMEOUT')), this.timeoutMs);
+        })
       ]);
       if (result && result.length > 0) {
         this._setCache(cacheKey, result);
@@ -52,6 +65,7 @@ export class TtsService {
     } catch {
       return null;
     } finally {
+      clearTimeout(timeoutId);
       try {
         tts.close();
       } catch {

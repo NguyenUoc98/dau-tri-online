@@ -206,13 +206,11 @@ export class AudioEngine {
     if (rank >= 2) {
       this._ttsQueue = this._ttsQueue.filter(item => item.rank >= 2);
     }
-    if (this._ttsQueue.length >= 4) {
-      if (rank === 1) return;
-      this._ttsQueue.shift();
-    }
-
     this._ttsQueue.push({ text, rank });
     this._ttsQueue.sort((a, b) => b.rank - a.rank);
+    while (this._ttsQueue.length > 4) {
+      this._ttsQueue.pop(); // Evict lowest-priority item at tail
+    }
 
     if (!this._ttsSpeaking) {
       this._processNextVoice();
@@ -242,12 +240,15 @@ export class AudioEngine {
   }
 
   async _playServerTts(text) {
+    const controller = new AbortController();
+    const fetchTimer = setTimeout(() => controller.abort(), 5000);
     try {
       const params = new URLSearchParams({
         text,
         voice: this.settings.ttsVoice || 'vi-VN-HoaiMyNeural'
       });
-      const res = await fetch(`/api/tts?${params.toString()}`);
+      const res = await fetch(`/api/tts?${params.toString()}`, { signal: controller.signal });
+      clearTimeout(fetchTimer);
       if (res.status !== 200) return false;
       const blob = await res.blob();
       if (!blob || blob.size === 0) return false;
@@ -258,7 +259,13 @@ export class AudioEngine {
       this._currentAudioEl = audio;
 
       return await new Promise((resolve) => {
+        let settled = false;
+        const guard = setTimeout(() => cleanup(true), 14000);
         const cleanup = (ok) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(guard);
+          try { audio.pause(); } catch {}
           URL.revokeObjectURL(url);
           if (this._currentAudioEl === audio) this._currentAudioEl = null;
           resolve(ok);
@@ -268,6 +275,7 @@ export class AudioEngine {
         audio.play().catch(() => cleanup(false));
       });
     } catch {
+      clearTimeout(fetchTimer);
       return false;
     }
   }
@@ -275,6 +283,17 @@ export class AudioEngine {
   _playWebSpeechFallback(text) {
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window)) return resolve();
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(guard);
+        resolve();
+      };
+      const guard = setTimeout(() => {
+        try { window.speechSynthesis.cancel(); } catch {}
+        done();
+      }, 12000);
       try {
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'vi-VN';
@@ -283,11 +302,11 @@ export class AudioEngine {
         const voices = window.speechSynthesis.getVoices();
         const viVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('vi'));
         if (viVoice) utter.voice = viVoice;
-        utter.onend = () => resolve();
-        utter.onerror = () => resolve();
+        utter.onend = done;
+        utter.onerror = done;
         window.speechSynthesis.speak(utter);
       } catch {
-        resolve();
+        done();
       }
     });
   }

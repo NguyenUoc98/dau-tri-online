@@ -119,3 +119,60 @@ test('TikTokAdapter normalizes chat, like, member, roomUser and handles connecti
   assert.equal(failAdapter.getStatus().connected, false);
   assert.ok(failAdapter.getStatus().error);
 });
+
+test('TikTokAdapter supports tiktok-live-connector v2 protobuf v3 fields and prevents stale disconnect races', async () => {
+  const conns = [];
+  const adapter = new TikTokAdapter({
+    connectionFactory: (u) => {
+      const c = new MockTikTokConnection(u);
+      conns.push(c);
+      return c;
+    }
+  });
+
+  const chats = [];
+  const likes = [];
+  const gifts = [];
+  adapter.on('comment', (e) => chats.push(e));
+  adapter.on('like', (e) => likes.push(e));
+  adapter.on('gift', (e) => gifts.push(e));
+
+  await adapter.connect('v3_user');
+  const firstConn = conns[0];
+
+  // v3 schema: content, user.id, count, gift.type/name/diamondCount, total
+  firstConn.emit('chat', { user: { id: '7001', displayId: 'huy_vn', nickname: 'Huy' }, content: 'B' });
+  firstConn.emit('like', { user: { id: '7001', nickname: 'Huy' }, count: 25 });
+  firstConn.emit('gift', {
+    user: { id: '7001', nickname: 'Huy' },
+    gift: { type: 1, name: 'Gấu bông', diamondCount: 25 },
+    repeatCount: 1,
+    repeatEnd: false
+  });
+  firstConn.emit('gift', {
+    user: { id: '7001', nickname: 'Huy' },
+    gift: { type: 1, name: 'Gấu bông', diamondCount: 25 },
+    repeatCount: 2,
+    repeatEnd: true
+  });
+  firstConn.emit('roomUser', { total: 88 });
+
+  assert.equal(chats.length, 1);
+  assert.equal(chats[0].userId, '7001');
+  assert.equal(chats[0].comment, 'B');
+  assert.equal(likes[0].likeCount, 25);
+  assert.equal(gifts.length, 1);
+  assert.equal(gifts[0].giftName, 'Gấu bông');
+  assert.equal(gifts[0].diamondCount, 25);
+  assert.equal(gifts[0].repeatCount, 2);
+  assert.equal(adapter.getStatus().viewerCount, 88);
+
+  // Reconnect to a new user: stale disconnected event from firstConn must NOT clobber secondConn
+  await adapter.connect('second_user');
+  firstConn.emit('disconnected');
+  assert.equal(adapter.getStatus().connected, true);
+  assert.equal(adapter.getStatus().username, 'second_user');
+
+  adapter.disconnect();
+});
+

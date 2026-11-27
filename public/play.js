@@ -38,9 +38,17 @@ let lastSecondTick = -1;
 let giftBannerTimer = null;
 
 function fallbackAvatar(name) {
-  const ch = (String(name || 'U').trim()[0] || 'U').toUpperCase();
+  const ch = escapeHtml((String(name || 'U').trim()[0] || 'U').toUpperCase());
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="32" fill="#8338ec"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="30" font-weight="700">${ch}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function safeAvatarUrl(url, name) {
+  const s = String(url || '').trim();
+  if (/^(https?:\/\/|data:image\/)/i.test(s)) {
+    return escapeHtml(s);
+  }
+  return fallbackAvatar(name);
 }
 
 // --- Simple Confetti Engine ---
@@ -135,9 +143,22 @@ function renderState(state) {
   }
 
   els.pausedBadge.classList.toggle('hidden', !state.paused);
+  if (state.paused) {
+    audio.stopBgm();
+  }
   els.matchPill.textContent = `Trận ${state.matchNumber} • Câu ${state.questionNumber}/${state.questionsPerMatch}`;
 
   const phaseChanged = state.phase !== lastPhase || (state.question?.id && state.question.id !== lastQuestionId);
+
+  if (state.phase === 'IDLE') {
+    audio.stopBgm();
+    setActiveView(els.questionView);
+    els.categoryBadge.textContent = 'Thông báo';
+    els.questionText.textContent = 'Kho câu hỏi đang trống — hãy thêm câu hỏi trong trang /admin!';
+    [0, 1, 2, 3].forEach(i => { document.getElementById(`optText${i}`).textContent = '—'; });
+    lastPhase = state.phase;
+    return;
+  }
 
   if (state.phase === 'QUESTION' || state.phase === 'REVEAL') {
     setActiveView(els.questionView);
@@ -187,7 +208,7 @@ function renderState(state) {
           els.fastestBox.classList.remove('hidden');
           els.fastestList.innerHTML = stats.fastestCorrect.map(p => `
             <div class="fastest-chip">
-              <img src="${p.avatar || fallbackAvatar(p.nickname)}" alt="" />
+              <img src="${safeAvatarUrl(p.avatar, p.nickname)}" alt="" />
               <span>${escapeHtml(p.nickname)}</span>
               <span style="color:#ffbe0b">+${p.points}</span>
             </div>
@@ -207,7 +228,7 @@ function renderState(state) {
       els.leaderboardList.innerHTML = list.map((p, idx) => `
         <div class="lb-row rank-${idx + 1}">
           <div class="lb-rank">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}</div>
-          <img class="lb-avatar" src="${p.avatar || fallbackAvatar(p.nickname)}" alt="" />
+          <img class="lb-avatar" src="${safeAvatarUrl(p.avatar, p.nickname)}" alt="" />
           <div class="lb-info">
             <div class="lb-name">${escapeHtml(p.nickname)}</div>
             <div class="lb-sub">
@@ -241,7 +262,7 @@ function renderState(state) {
       return `
         <div class="podium-col ${s.cls}">
           <div style="font-size:22px;margin-bottom:2px">${s.medal}</div>
-          <img class="podium-avatar" src="${s.player.avatar || fallbackAvatar(s.player.nickname)}" alt="" />
+          <img class="podium-avatar" src="${safeAvatarUrl(s.player.avatar, s.player.nickname)}" alt="" />
           <div class="podium-name">${escapeHtml(s.player.nickname)}</div>
           <div class="podium-score">${s.player.score.toLocaleString('vi-VN')} đ</div>
           <div class="podium-block">${s.rank}</div>
@@ -280,7 +301,7 @@ function pushAnswerFeed(feed) {
   audio.playSfx('answerPop');
   const chip = document.createElement('div');
   chip.className = 'feed-chip';
-  chip.innerHTML = `<img src="${feed.avatar || fallbackAvatar(feed.nickname)}" alt="" /><span>${escapeHtml(feed.nickname)} đã chốt!</span>`;
+  chip.innerHTML = `<img src="${safeAvatarUrl(feed.avatar, feed.nickname)}" alt="" /><span>${escapeHtml(feed.nickname)} đã chốt!</span>`;
   els.answerFeed.prepend(chip);
   while (els.answerFeed.children.length > 6) {
     els.answerFeed.lastElementChild.remove();

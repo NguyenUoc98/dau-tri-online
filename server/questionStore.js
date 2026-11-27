@@ -83,6 +83,7 @@ function parseCsvLine(line) {
 
 export function parseCsvQuestions(csvText) {
   const lines = String(csvText ?? '')
+    .replace(/^\uFEFF/, '')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .split('\n')

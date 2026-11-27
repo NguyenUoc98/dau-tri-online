@@ -223,3 +223,47 @@ test('member join voice announcements throttle with cooldown and batch multiple 
     cleanup();
   }
 });
+
+test('gifts during PODIUM carry over into next match, pause protects +5s gift, and IDLE recovers when questions return', () => {
+  const { engine, advance, cleanup } = createFixture({ questionsPerMatch: 1 });
+  try {
+    engine.start();
+
+    // Pause during QUESTION: comments ignored, medium gift extends pausedRemainingMs
+    engine.pause();
+    const acceptedWhilePaused = engine.handleComment({ userId: 'u1', nickname: 'A', comment: 'A' });
+    assert.equal(acceptedWhilePaused, false);
+    engine.handleGift({ userId: 'u1', nickname: 'A', giftName: 'Gấu', diamondCount: 25, repeatCount: 1 });
+    engine.resume();
+    assert.equal(engine.getPublicState().remainingMs, 25_000);
+
+    // Advance to PODIUM
+    advance(25_000); // REVEAL
+    advance(5_000);  // PODIUM
+    assert.equal(engine.phase, 'PODIUM');
+
+    // Send Large gift during PODIUM -> must survive transition into Match 2
+    engine.handleGift({ userId: 'u9', nickname: 'Linh', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
+    advance(10_000); // Match 2 QUESTION 1
+    assert.equal(engine.phase, 'QUESTION');
+    assert.equal(engine.matchNumber, 2);
+    assert.equal(engine.getActiveMultiplier('u9'), 5);
+    assert.equal(engine.players.get('u9')?.streakShields, 1);
+
+    // Empty bank -> IDLE -> recover on skipPhase once a question is added
+    for (const q of engine.questionStore.getAll()) {
+      engine.questionStore.remove(q.id);
+    }
+    engine.skipPhase(); // REVEAL
+    engine.skipPhase(); // PODIUM
+    engine.skipPhase(); // QUESTION -> bank empty -> IDLE
+    assert.equal(engine.phase, 'IDLE');
+
+    engine.questionStore.add({ category: 'Mới', question: 'Q mới?', options: ['1', '2', '3', '4'], correctIndex: 0 });
+    engine.skipPhase();
+    assert.equal(engine.phase, 'QUESTION');
+  } finally {
+    cleanup();
+  }
+});
+
