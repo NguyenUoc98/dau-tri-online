@@ -6,16 +6,66 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    background: #090612;
-    color: #ffffff;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: #eef2f9;
+    color: #0f1b3d;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   }
 }
 
+/* Nền dự phòng khi WebGL chưa sẵn sàng */
 .stage-bg {
-  background:
-    radial-gradient(circle at 20% 12%, rgba(168, 85, 247, 0.42), transparent 45%),
-    radial-gradient(circle at 85% 28%, rgba(236, 72, 153, 0.25), transparent 42%),
-    radial-gradient(circle at 50% 85%, rgba(59, 130, 246, 0.22), transparent 50%),
-    linear-gradient(165deg, #240b5c 0%, #3f1485 45%, #160933 100%);
+  background: #eef2f9;
+  color: #0f1b3d;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
 }
+
+/* ---------- Phong cách sáng: thẻ trắng, bóng mềm ---------- */
+.num { font-variant-numeric: tabular-nums; }
+
+.card {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #e4e9f2;
+  box-shadow: 0 14px 36px rgba(28, 45, 90, 0.12), 0 2px 6px rgba(28, 45, 90, 0.06);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pill-green { background: #e6f6ec; color: #18794e; }
+.pill-amber { background: #fff2d6; color: #995c00; }
+.pill-red   { background: #fde8ea; color: #c4202f; }
+.pill-blue  { background: #e8efff; color: #1f3a8a; }
+.pill-grey  { background: #eef1f6; color: #4b5873; }
+
+@keyframes ui-blink { 50% { opacity: 0.25; } }
+.ui-blink { animation: ui-blink 1.2s steps(2, start) infinite; }
+
+/* ---------- Ô đáp án: thẻ sáng, đế màu 3D ---------- */
+@keyframes na-sheen {
+  0%, 62% { transform: translateX(-160%) skewX(-18deg); }
+  100% { transform: translateX(320%) skewX(-18deg); }
+}
+@keyframes na-glow {
+  50% { box-shadow: 0 0 0 4px #ffffff, 0 0 0 10px var(--win, #18a058), 0 20px 60px var(--win-glow, rgba(24, 160, 88, 0.45)); }
+}
+.na-sheen { position: relative; overflow: hidden; }
+.na-sheen::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--sheen, rgba(31,58,138,0.08)), transparent);
+  animation: na-sheen 5.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.na-win { animation: na-glow 1.6s ease-in-out infinite; }

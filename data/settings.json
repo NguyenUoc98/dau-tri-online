@@ -1,23 +1,45 @@
 {
-  "questionDurationSec": 20,
+  "questionDurationSec": 30,
   "revealDurationSec": 5,
-  "leaderboardDurationSec": 6,
-  "podiumDurationSec": 10,
-  "questionsPerMatch": 10,
-  "likeTarget": 100,
+  "leaderboardDurationSec": 15,
+  "podiumDurationSec": 20,
+  "intermissionDurationSec": 30,
+  "lobbyEnabled": true,
+  "lobbyMinPlayers": 5,
+  "botZeroAtPlayers": 10,
+  "spinDurationSec": 6,
+  "questionsPerMatch": 20,
+  "likeTarget": 50,
   "giftMediumDiamonds": 10,
-  "giftLargeDiamonds": 100,
+  "giftLargeDiamonds": 99,
+  "tiktokSafeMode": true,
   "enabledCategories": [],
   "audio": {
     "bgmEnabled": true,
+    "bgmSource": "files",
     "bgmVolume": 0.35,
     "sfxEnabled": true,
     "sfxVolume": 0.75,
     "ttsEnabled": true,
-    "ttsVolume": 0.95,
-    "ttsVoice": "vi-VN-HoaiMyNeural",
-    "ttsRate": 1.05,
+    "ttsLevel": "low",
+    "ttsVolume": 0.85,
+    "ttsVoice": "vi-VN-NamMinhNeural",
+    "ttsRate": 1.25,
     "ttsPitch": "-4%",
-    "joinCooldownSec": 8
+    "joinCooldownSec": 15,
+    "intermissionLines": [
+      "Nghỉ giải lao vài giây trước trận số {match} nhé! | Mọi người nhớ xem bảng chú giải trợ giúp trên màn hình để tận dụng hết các quyền lợi nhân điểm và khiên giữ chuỗi nha!",
+      "Chuẩn bị bước sang trận số {match}! | Đừng quên thả tim tiếp lửa và kích hoạt các trợ giúp đặc biệt trên màn hình cho ván mới thêm kịch tính nhé!",
+      "Trận số {match} sắp khởi tranh! | Đừng quên mở trợ giúp nhân điểm và khiên giữ chuỗi để leo top thật nhanh nhé!",
+      "Trận số {match} sắp bắt đầu rồi! | Đừng quên thả tim mở năm mươi năm mươi và kích hoạt các trợ giúp nhân hai, nhân ba, nhân năm điểm kèm khiên giữ chuỗi nhé cả nhà!"
+    ],
+    "randomMatchLines": [
+      "Nhanh tay gõ A, B, C hoặc D nhé cả nhà, trả lời càng nhanh điểm càng cao!",
+      "Thả tim đều tay để mở khóa trợ giúp năm mươi năm mươi loại hai đáp án sai nhé!",
+      "Trả lời đúng liên tiếp sẽ tích chuỗi thắng, cộng thưởng thêm tới năm mươi phần trăm điểm mỗi câu đấy!",
+      "Đừng quên bấm theo dõi kênh để giao lưu đấu trí cùng mọi người mỗi ngày nhé!",
+      "Hãy chia sẻ để bạn bè cùng vào để đấu trí nhé!"
+    ],
+    "randomLineEveryQuestions": 3
   }
 }

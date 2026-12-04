@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { SettingsStore } from './settingsStore.js';
 import { QuestionStore } from './questionStore.js';
-import { GameEngine, OPTION_LETTERS } from './gameEngine.js';
+import { GameEngine, OPTION_LETTERS, isBotId } from './gameEngine.js';
 import { TikTokAdapter } from './tiktokAdapter.js';
 import { TtsService } from './ttsService.js';
 
@@ -22,6 +23,44 @@ const BOT_NAMES = [
 ];
 
 const BOT_COLORS = ['#ef4444', '#3b82f6', '#eab308', '#22c55e', '#a855f7', '#ec4899', '#f97316', '#06b6d4'];
+export const BOT_MAX_ANSWERS = 8;
+
+export function computeBotScale(realCount, zeroAt, maxPool = BOT_NAMES.length) {
+  const real = Math.max(0, Math.floor(Number(realCount) || 0));
+  const threshold = Math.max(0, Math.floor(Number(zeroAt) || 0));
+  if (threshold <= 0) {
+    return {
+      realCount: real,
+      zeroAt: 0,
+      ratio: 1,
+      maxBotAnswers: BOT_MAX_ANSWERS,
+      maxLobbyBots: maxPool,
+      activePool: maxPool,
+      pausedByCrowd: false
+    };
+  }
+  if (real >= threshold) {
+    return {
+      realCount: real,
+      zeroAt: threshold,
+      ratio: 0,
+      maxBotAnswers: 0,
+      maxLobbyBots: 0,
+      activePool: 0,
+      pausedByCrowd: true
+    };
+  }
+  const ratio = (threshold - real) / threshold;
+  return {
+    realCount: real,
+    zeroAt: threshold,
+    ratio,
+    maxBotAnswers: Math.max(1, Math.round(BOT_MAX_ANSWERS * ratio)),
+    maxLobbyBots: Math.max(1, Math.round(maxPool * ratio)),
+    activePool: Math.max(1, Math.round(maxPool * ratio)),
+    pausedByCrowd: false
+  };
+}
 
 function makeAvatarDataUri(name, idx) {
   const initial = (name.trim()[0] || 'U').toUpperCase();
@@ -30,9 +69,43 @@ function makeAvatarDataUri(name, idx) {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', 'lvh.me', '::1', '[::1]']);
+const PRIVATE_IPV4_RE = /^(?:10\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})$/;
+const MDNS_LOCAL_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.local$/;
+
+export function isAllowedHost(rawHost) {
+  if (!rawHost) return true;
+  const host = String(rawHost).trim().toLowerCase().replace(/^(\[[^\]]+\]|[^:]+)(?::\d+)?$/, '$1');
+  if (LOCAL_HOSTS.has(host)) return true;
+  if (MDNS_LOCAL_RE.test(host)) return true;
+  if (PRIVATE_IPV4_RE.test(host)) {
+    return host.split('.').every((octet) => Number(octet) <= 255);
+  }
+  return false;
+}
+
+export function getLanAddresses() {
+  const nets = os.networkInterfaces();
+  const candidates = [];
+  for (const [iface, list] of Object.entries(nets)) {
+    for (const info of list || []) {
+      if (info.family !== 'IPv4' || info.internal) continue;
+      let rank = 2;
+      if (/^en\d+$/i.test(iface) && info.address.startsWith('192.168.')) rank = 0;
+      else if (info.address.startsWith('192.168.') || info.address.startsWith('172.')) rank = 1;
+      else if (/^utun|^tun|^wg/i.test(iface)) rank = 3;
+      candidates.push({ address: info.address, rank });
+    }
+  }
+  candidates.sort((a, b) => a.rank - b.rank);
+  return [...new Set(candidates.map((c) => c.address))];
+}
+
 export function createAppServer(options = {}) {
   const port = options.port ?? (Number(process.env.PORT) || 3000);
   const dataDir = options.dataDir || path.join(ROOT_DIR, 'data');
+  const musicDir = options.musicDir || path.join(ROOT_DIR, 'music');
+  fs.mkdirSync(musicDir, { recursive: true });
   const distDir = path.join(ROOT_DIR, 'dist');
   const publicDir = options.publicDir || (fs.existsSync(path.join(distDir, 'index.html')) ? distDir : path.join(ROOT_DIR, 'public'));
 
@@ -43,23 +116,35 @@ export function createAppServer(options = {}) {
   const ttsService = new TtsService();
 
   const app = express();
-  const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', 'lvh.me', '::1', '[::1]']);
-  const hostOk = (h) => !h || LOCAL_HOSTS.has(String(h).replace(/:\d+$/, '').toLowerCase());
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (!hostOk(req.headers.host) || (origin && !hostOk(origin.replace(/^https?:\/\//, '')))) {
+    if (!isAllowedHost(req.headers.host) || (origin && !isAllowedHost(origin.replace(/^https?:\/\//, '')))) {
       return res.status(403).end();
     }
     next();
   });
   app.use(express.json({ limit: '5mb' }));
   app.use(express.static(publicDir));
+  app.use('/music', express.static(musicDir));
+
+  const MUSIC_EXTS = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac']);
+  function listMusicTracks() {
+    try {
+      return fs.readdirSync(musicDir)
+        .filter((f) => !f.startsWith('.') && MUSIC_EXTS.has(path.extname(f).toLowerCase()))
+        .sort()
+        .map((name) => ({ name, url: `/music/${encodeURIComponent(name)}` }));
+    } catch {
+      return [];
+    }
+  }
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server });
 
   let botCrowdTimer = null;
   let botCrowdEnabled = false;
+  let botCrowdGifts = true;
   const recentLogs = [];
   const stageClients = new Map(); // ws -> stageId
 
@@ -102,13 +187,13 @@ export function createAppServer(options = {}) {
 
   // Wire TikTok events -> GameEngine
   tiktok.on('comment', (e) => {
-    const accepted = engine.handleComment(e);
-    if (accepted) {
-      pushLog('comment', `${e.nickname}: ${e.comment}`);
-    }
+    engine.handleComment(e);
+    pushLog('comment', `${e.nickname}: ${e.comment}`);
+    syncBotScaling();
   });
   tiktok.on('like', (e) => {
     engine.handleLike(e);
+    pushLog('like', `${e.nickname} thả +${e.likeCount} tim`);
   });
   tiktok.on('gift', (e) => {
     engine.handleGift(e);
@@ -116,9 +201,13 @@ export function createAppServer(options = {}) {
   });
   tiktok.on('member', (e) => {
     engine.handleMemberJoin(e);
+    pushLog('join', `${e.nickname} vừa vào phòng`);
+    syncBotScaling();
   });
   tiktok.on('status', (status) => {
     broadcast('tiktok_status', status);
+    engine.setViewerCount(status.connected ? status.viewerCount : 0, Boolean(status.connected));
+    syncBotScaling();
     if (status.error) {
       pushLog('error', `TikTok: ${status.error}`);
     } else if (status.connected) {
@@ -127,7 +216,10 @@ export function createAppServer(options = {}) {
   });
 
   // Wire GameEngine events -> WebSocket
-  engine.on('state', (state) => broadcast('state', state));
+  engine.on('state', (state) => {
+    broadcast('state', state);
+    syncBotScaling();
+  });
   engine.on('tick', (tick) => broadcast('tick', tick));
   engine.on('answer_feed', (feed) => broadcast('answer_feed', feed));
   engine.on('like_progress', (lp) => broadcast('like_progress', lp));
@@ -158,62 +250,174 @@ export function createAppServer(options = {}) {
     try {
       ws.send(JSON.stringify({ type: 'state', data: engine.getPublicState() }));
       ws.send(JSON.stringify({ type: 'tiktok_status', data: tiktok.getStatus() }));
-      ws.send(JSON.stringify({ type: 'bot_status', data: { enabled: botCrowdEnabled } }));
+      ws.send(JSON.stringify({ type: 'bot_status', data: getBotStatus() }));
       ws.send(JSON.stringify({ type: 'speaker', data: getSpeakerInfo() }));
     } catch {
       // Ignore closed socket
     }
   });
 
-  // Bot crowd simulator
-  function setBotCrowd(enabled) {
-    botCrowdEnabled = Boolean(enabled);
-    if (botCrowdTimer) {
-      clearInterval(botCrowdTimer);
-      botCrowdTimer = null;
-    }
-    if (botCrowdEnabled) {
-      pushLog('system', 'Đã bật Bot Khán Giả Tự Động');
-      botCrowdTimer = setInterval(() => {
-        if (!engine.running || engine.paused) return;
-        const idx = Math.floor(Math.random() * BOT_NAMES.length);
-        const name = BOT_NAMES[idx];
-        const botUser = {
-          userId: `bot-${idx}`,
-          nickname: name,
-          avatar: makeAvatarDataUri(name, idx)
-        };
+  let lastBotStatusSig = '';
+  let wasPausedByCrowd = false;
 
-        const roll = Math.random();
-        if (roll < 0.14) {
-          engine.handleMemberJoin(botUser);
-        }
-        if (engine.phase === 'QUESTION' && engine.currentQuestion) {
-          if (roll < 0.65) {
-            // 60% chance bots pick the right answer so leaderboards look exciting
-            const isSmart = Math.random() < 0.6;
-            const optIdx = isSmart
-              ? engine.currentQuestion.correctIndex
-              : Math.floor(Math.random() * 4);
-            engine.handleComment({ ...botUser, comment: OPTION_LETTERS[optIdx] });
-          } else if (roll < 0.88) {
-            engine.handleLike({ ...botUser, likeCount: Math.floor(Math.random() * 12) + 4 });
-          } else if (roll < 0.96) {
-            const giftRoll = Math.random();
-            if (giftRoll < 0.65) {
-              engine.handleGift({ ...botUser, giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
-            } else if (giftRoll < 0.9) {
-              engine.handleGift({ ...botUser, giftName: 'Gấu bông', diamondCount: 25, repeatCount: 1 });
-            } else {
-              engine.handleGift({ ...botUser, giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
+  function getRealPeopleCount() {
+    const st = tiktok.getStatus();
+    const liveViewers = st.connected ? Math.max(0, Number(st.viewerCount) || 0) : 0;
+    let realAnswers = 0;
+    for (const id of engine.answers.keys()) {
+      if (!isBotId(id)) realAnswers += 1;
+    }
+    if (st.connected) {
+      return Math.max(liveViewers, engine.phase === 'LOBBY' ? 0 : realAnswers);
+    }
+    let realLobby = 0;
+    for (const id of engine.lobby.joined.keys()) {
+      if (!isBotId(id)) realLobby += 1;
+    }
+    if (engine.phase === 'LOBBY') return realLobby;
+    let realPlayers = 0;
+    for (const id of engine.players.keys()) {
+      if (!isBotId(id)) realPlayers += 1;
+    }
+    return Math.max(realAnswers, realPlayers);
+  }
+
+  function getBotScale() {
+    return computeBotScale(getRealPeopleCount(), settingsStore.get().botZeroAtPlayers);
+  }
+
+  function getBotStatus() {
+    const scale = getBotScale();
+    return {
+      enabled: botCrowdEnabled,
+      allowGifts: botCrowdGifts,
+      realCount: scale.realCount,
+      zeroAt: scale.zeroAt,
+      ratio: scale.ratio,
+      maxBotAnswers: botCrowdEnabled ? scale.maxBotAnswers : 0,
+      maxLobbyBots: botCrowdEnabled ? scale.maxLobbyBots : 0,
+      pausedByCrowd: botCrowdEnabled && scale.pausedByCrowd
+    };
+  }
+
+  function syncBotScaling(forceBroadcast = false) {
+    const status = getBotStatus();
+    if (botCrowdEnabled) {
+      if (engine.phase === 'LOBBY') {
+        engine.trimLobbyBots(status.maxLobbyBots);
+      }
+      if (status.pausedByCrowd && !wasPausedByCrowd) {
+        wasPausedByCrowd = true;
+        pushLog('system', `Bot Khán Giả: đã đủ ${status.realCount}/${status.zeroAt} người thật → tự giảm về 0 bot`);
+      } else if (!status.pausedByCrowd && wasPausedByCrowd) {
+        wasPausedByCrowd = false;
+        pushLog('system', `Bot Khán Giả: còn ${status.realCount}/${status.zeroAt} người thật → tự bật lại tối đa ${status.maxBotAnswers} bot/câu`);
+      }
+    } else {
+      wasPausedByCrowd = false;
+    }
+    const sig = JSON.stringify(status);
+    if (forceBroadcast || sig !== lastBotStatusSig) {
+      lastBotStatusSig = sig;
+      broadcast('bot_status', status);
+    }
+    return status;
+  }
+
+  // Bot crowd simulator
+  function setBotCrowd(enabled, allowGifts) {
+    if (allowGifts !== undefined) {
+      botCrowdGifts = Boolean(allowGifts);
+      pushLog('system', botCrowdGifts ? 'Bot Khán Giả: đã bật tặng quà' : 'Bot Khán Giả: đã tắt tặng quà');
+    }
+    const nextEnabled = enabled !== undefined ? Boolean(enabled) : botCrowdEnabled;
+    if (nextEnabled !== botCrowdEnabled) {
+      botCrowdEnabled = nextEnabled;
+      if (botCrowdTimer) {
+        clearInterval(botCrowdTimer);
+        botCrowdTimer = null;
+      }
+      if (botCrowdEnabled) {
+        pushLog('system', 'Đã bật Bot Khán Giả Tự Động');
+        botCrowdTimer = setInterval(() => {
+          if (!engine.running || engine.paused) return;
+          const scale = getBotScale();
+          syncBotScaling(false);
+          if (scale.pausedByCrowd || scale.activePool <= 0) return;
+
+          if (engine.phase === 'LOBBY') {
+            const currentLobbyBots = [...engine.lobby.joined.keys()].filter(id => isBotId(id)).length;
+            if (currentLobbyBots >= scale.maxLobbyBots) return;
+            // Ưu tiên gọi bot chưa có trong sảnh chờ trong giới hạn activePool để sảnh tăng tự nhiên
+            const unjoined = BOT_NAMES
+              .slice(0, scale.activePool)
+              .map((name, idx) => ({ idx, name }))
+              .filter(({ idx }) => !engine.lobby.joined.has(`bot-${idx}`));
+            if (unjoined.length > 0 && Math.random() < 0.7 * Math.max(0.35, scale.ratio)) {
+              const pick = unjoined[Math.floor(Math.random() * unjoined.length)];
+              engine.handleMemberJoin({
+                userId: `bot-${pick.idx}`,
+                nickname: pick.name,
+                avatar: makeAvatarDataUri(pick.name, pick.idx)
+              });
+            }
+            return;
+          }
+
+          const idx = Math.floor(Math.random() * scale.activePool);
+          const name = BOT_NAMES[idx];
+          const botUser = {
+            userId: `bot-${idx}`,
+            nickname: name,
+            avatar: makeAvatarDataUri(name, idx)
+          };
+
+          const roll = Math.random();
+          if (roll < 0.08 * scale.ratio) {
+            engine.handleMemberJoin(botUser);
+          }
+          if (engine.phase === 'QUESTION' && engine.currentQuestion) {
+            const elapsedMs = Date.now() - engine.phaseStartedAt;
+            // Đợi 4.5 giây đầu như người thật đọc câu hỏi trước khi bot bắt đầu trả lời
+            if (elapsedMs < 4500) return;
+
+            const botAnswersSoFar = [...engine.answers.keys()].filter(id => isBotId(id)).length;
+            const answerThreshold = 0.38 * Math.max(0.25, scale.ratio);
+            const likeThreshold = answerThreshold + 0.12 * scale.ratio;
+            const giftStart = 1 - 0.07 * scale.ratio;
+
+            if (roll < answerThreshold && botAnswersSoFar < scale.maxBotAnswers) {
+              const isSmart = Math.random() < 0.5;
+              const optIdx = isSmart
+                ? engine.currentQuestion.correctIndex
+                : Math.floor(Math.random() * 4);
+              engine.handleComment({ ...botUser, comment: OPTION_LETTERS[optIdx] });
+            } else if (roll >= answerThreshold && roll < likeThreshold) {
+              // Bot chỉ thả nhẹ 1–3 tim và dừng ở 65% mốc 50/50 để không tự kích hoạt thay người thật
+              const likeTarget = settingsStore.get().likeTarget || 300;
+              const botLikeCap = Math.floor(likeTarget * 0.65);
+              if (engine.likes < botLikeCap) {
+                const add = Math.min(botLikeCap - engine.likes, Math.floor(Math.random() * 3) + 1);
+                if (add > 0) engine.handleLike({ ...botUser, likeCount: add });
+              }
+            } else if (botCrowdGifts && scale.ratio > 0 && roll >= giftStart) {
+              const giftRoll = Math.random();
+              if (giftRoll < 0.65) {
+                engine.handleGift({ ...botUser, giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
+              } else if (giftRoll < 0.9) {
+                engine.handleGift({ ...botUser, giftName: 'Gấu bông', diamondCount: 25, repeatCount: 1 });
+              } else {
+                engine.handleGift({ ...botUser, giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
+              }
             }
           }
-        }
-      }, 900);
-    } else {
-      pushLog('system', 'Đã tắt Bot Khán Giả Tự Động');
+        }, 1500);
+      } else {
+        engine.clearLobbyBots();
+        pushLog('system', 'Đã tắt Bot Khán Giả Tự Động');
+      }
     }
-    broadcast('bot_status', { enabled: botCrowdEnabled });
+    syncBotScaling(true);
   }
 
   // Page routes (SPA fallback for React + Vite build)
@@ -237,9 +441,17 @@ export function createAppServer(options = {}) {
       categories: questionStore.getCategories(),
       questionCount: questionStore.getAll().length,
       botCrowdEnabled,
+      botCrowdGifts,
+      botStatus: getBotStatus(),
+      musicTracks: listMusicTracks(),
       speaker: getSpeakerInfo(),
+      lanIps: getLanAddresses(),
       logs: recentLogs.slice(0, 20)
     });
+  });
+
+  app.get('/api/music', (_req, res) => {
+    res.json({ tracks: listMusicTracks() });
   });
 
   app.post('/api/tiktok/connect', async (req, res) => {
@@ -259,6 +471,8 @@ export function createAppServer(options = {}) {
     else if (action === 'resume') engine.resume();
     else if (action === 'skip') engine.skipPhase();
     else if (action === 'resetMatch') engine.resetMatch();
+    else if (action === 'start') engine.startFromLobby();
+    else if (action === 'lobby') engine.enterLobby();
     else return res.status(400).json({ ok: false, error: 'Hành động không hợp lệ' });
 
     pushLog('system', `Điều khiển game: ${action}`);
@@ -272,6 +486,7 @@ export function createAppServer(options = {}) {
   app.put('/api/settings', (req, res) => {
     const updated = settingsStore.update(req.body || {});
     broadcast('state', engine.getPublicState());
+    syncBotScaling(true);
     res.json(updated);
   });
 
@@ -339,6 +554,7 @@ export function createAppServer(options = {}) {
       const comment = String(payload.comment || 'A');
       engine.handleComment({ ...baseUser, comment });
       pushLog('comment', `[Giả lập] ${baseUser.nickname}: ${comment}`);
+      syncBotScaling();
     } else if (type === 'like') {
       const likeCount = Number(payload.likeCount) || 25;
       engine.handleLike({ ...baseUser, likeCount });
@@ -351,6 +567,7 @@ export function createAppServer(options = {}) {
     } else if (type === 'member') {
       engine.handleMemberJoin(baseUser);
       pushLog('join', `[Giả lập] ${baseUser.nickname} vừa vào phòng`);
+      syncBotScaling();
     } else if (type === 'voiceTest') {
       const text = payload.text || 'Xin chào các bạn đang xem livestream! Hãy bình luận A, B, C hoặc D để tham gia ngay nào!';
       broadcast('voice_announce', {
@@ -361,12 +578,12 @@ export function createAppServer(options = {}) {
         timestamp: Date.now()
       });
     } else if (type === 'botCrowd') {
-      setBotCrowd(payload.enabled);
+      setBotCrowd(payload.enabled, payload.allowGifts);
     } else {
       return res.status(400).json({ ok: false, error: 'Loại giả lập không hợp lệ' });
     }
 
-    res.json({ ok: true, botCrowdEnabled });
+    res.json({ ok: true, botCrowdEnabled, botCrowdGifts, botStatus: getBotStatus() });
   });
 
   app.get('/api/tts', async (req, res) => {
@@ -382,6 +599,31 @@ export function createAppServer(options = {}) {
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(buffer);
+  });
+
+  app.get('/api/avatar-proxy', async (req, res) => {
+    const raw = String(req.query.url || '').trim();
+    let parsed;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      return res.status(400).end();
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return res.status(400).end();
+    }
+    try {
+      const upstream = await fetch(parsed.toString(), { signal: AbortSignal.timeout(4000) });
+      if (!upstream.ok) return res.status(502).end();
+      const ct = upstream.headers.get('content-type') || '';
+      if (!ct.startsWith('image/')) return res.status(415).end();
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', ct);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.send(buf);
+    } catch {
+      return res.status(502).end();
+    }
   });
 
   async function start() {
@@ -408,11 +650,15 @@ export function createAppServer(options = {}) {
 if (process.argv[1] === __filename) {
   const appServer = createAppServer();
   appServer.start().then((actualPort) => {
+    const lanIps = getLanAddresses();
     console.log('');
     console.log('====================================================');
     console.log('  TIKTOK LIVE KAHOOT! - SERVER ĐÃ SẴN SÀNG');
     console.log('====================================================');
-    console.log(`  Màn hình Game 9:16 (OBS / LIVE Studio): http://localhost:${actualPort}/play`);
+    console.log(`  Màn hình Game 9:16 (PC):               http://localhost:${actualPort}/play`);
+    if (lanIps.length > 0) {
+      console.log(`  Mở trên iPhone/iPad (cùng Wi-Fi):      http://${lanIps[0]}:${actualPort}/play`);
+    }
     console.log(`  Trang Quản Trị & Giả Lập:              http://localhost:${actualPort}/admin`);
     console.log('====================================================');
     console.log('');

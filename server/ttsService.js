@@ -1,5 +1,7 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
+const FEMALE_VOICE = 'vi-VN-HoaiMyNeural';
+
 const ALLOWED_VOICES = new Set([
   'vi-VN-HoaiMyNeural',
   'vi-VN-NamMinhNeural'
@@ -54,6 +56,8 @@ export class TtsService {
   constructor(options = {}) {
     this.maxCacheEntries = options.maxCacheEntries || 200;
     this.timeoutMs = options.timeoutMs || 6500;
+    this.maxAttempts = options.maxAttempts || 4;
+    this.retryBudgetMs = options.retryBudgetMs || 9000;
     this.cache = new Map();
   }
 
@@ -102,8 +106,10 @@ export class TtsService {
     const buffers = [];
 
     for (const part of parts) {
-      let buf = await this._edgeSynthesize(part, voice, rate, pitch, hype);
-      if (!buf) {
+      let buf = await this._edgeSynthesizeWithRetry(part, voice, rate, pitch, hype);
+      // Google TTS chỉ có giọng nữ: chỉ dùng làm dự phòng khi người dùng chọn giọng nữ,
+      // để giọng nam không bao giờ bị đọc thành giọng nữ.
+      if (!buf && voice === FEMALE_VOICE) {
         buf = await googleTtsFallback(part, 4000);
       }
       if (!buf) return null;
@@ -114,6 +120,20 @@ export class TtsService {
     if (finalBuf.length > 0) {
       this._setCache(cacheKey, finalBuf);
       return finalBuf;
+    }
+    return null;
+  }
+
+  /**
+   * Edge TTS thỉnh thoảng đóng kết nối giữa chừng ("no turn.end received").
+   * Thử lại với kết nối mới tới khi thành công hoặc hết thời gian chờ.
+   */
+  async _edgeSynthesizeWithRetry(text, voice, rate, pitch, hype) {
+    const started = Date.now();
+    for (let attempt = 0; attempt < this.maxAttempts; attempt++) {
+      if (attempt > 0 && Date.now() - started > this.retryBudgetMs) break;
+      const buf = await this._edgeSynthesize(text, voice, rate, pitch, hype);
+      if (buf) return buf;
     }
     return null;
   }

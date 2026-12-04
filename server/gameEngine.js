@@ -1,5 +1,16 @@
 import { EventEmitter } from 'node:events';
 import { maskBanned, speakableName, GiftThanker } from './textFilter.js';
+import {
+  buildRevealLine,
+  buildLeaderboardLine,
+  buildPodiumLine,
+  buildFiftyFiftyLine,
+  buildGiftLine,
+  buildLobbyStartLine,
+  buildIntermissionLine,
+  buildJoinLine,
+  pickCustomLine
+} from './voiceLines.js';
 
 export const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -17,6 +28,19 @@ export function parseAnswer(text) {
   return null;
 }
 
+const LOBBY_COUNTDOWN_MS = 5000;
+// Bot khán giả tự động (userId 'bot-…') chỉ để phòng trông sôi động: điểm bị thu nhỏ
+// để người chơi thật luôn có cơ hội vượt lên và thấy tên mình trên bảng xếp hạng.
+// Mỗi bot có "trình độ" cố định 45–85% (tính từ userId) → bảng điểm trông tự nhiên:
+// người thật vào sau phải trả lời đúng vài câu mới leo lên top, không nhảy lên hạng 1 ngay.
+// Việc người thật luôn thấy tên mình do getLeaderboard({ ensureReal }) đảm nhận.
+export function botScoreFactor(id) {
+  let h = 2166136261;
+  for (const ch of String(id || '')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return 0.45 + ((h >>> 0) % 1000) / 1000 * 0.4;
+}
+export const isBotId = (id) => /^bot-/.test(String(id || ''));
+
 export class GameEngine extends EventEmitter {
   constructor(questionStore, settingsStore, options = {}) {
     super();
@@ -33,21 +57,27 @@ export class GameEngine extends EventEmitter {
 
     this.matchNumber = 1;
     this.questionNumber = 0;
-    this.phase = 'IDLE'; // IDLE | QUESTION | REVEAL | LEADERBOARD | PODIUM
+    this.phase = 'IDLE'; // IDLE | LOBBY | SPIN | QUESTION | REVEAL | LEADERBOARD | PODIUM
+    // live = đang kết nối TikTok → số người lấy theo số người xem thực tế (giảm khi có người rời live)
+    // auto = đếm ngược do đủ người (không phải admin bấm) → huỷ được nếu số người tụt dưới mốc
+    this.lobby = { viewers: 0, live: false, joined: new Map(), counting: false, auto: false };
+    this.spin = null;
     this.phaseStartedAt = 0;
     this.phaseEndsAt = 0;
     this.questionTotalMs = 20_000;
 
     this.currentQuestion = null;
-    this.answers = new Map(); // userId -> { userId, nickname, avatar, optionIndex, answeredAt, remainingMs }
+    this.matchUsedQuestionIds = new Set();
+    this.answers = new Map();
     this.likes = 0;
     this.fiftyFiftyTriggered = false;
     this.eliminatedIndices = [];
     this.timeExtendedThisQuestion = false;
 
-    this.players = new Map(); // userId -> { userId, nickname, avatar, score, streak, streakShields, lastDelta, correctCount }
-    this.currentQuestionMultipliers = new Map(); // userId -> number (2 | 3 | 5)
-    this.nextQuestionMultipliers = new Map(); // userId -> number
+    this.players = new Map();
+    this.matchWinners = new Map();
+    this.currentQuestionMultipliers = new Map();
+    this.nextQuestionMultipliers = new Map();
     this.lastRevealStats = null;
 
     this._voiceSeq = 0;
@@ -55,13 +85,25 @@ export class GameEngine extends EventEmitter {
     this._pendingJoins = [];
     this._announcedUserIds = new Set();
     this._giftThanker = new GiftThanker(30_000, 10);
+    this._lastLeaderId = null;
+    this._questionsUntilRandomLine = null;
+    this._intermissionMidSpoken = false;
   }
 
   _now() {
     return this.nowFn();
   }
 
+  _ttsLevel() {
+    const audio = this.settingsStore.get().audio || {};
+    if (audio.ttsEnabled === false) return 'off';
+    return audio.ttsLevel || 'normal';
+  }
+
   _emitVoice(text, priority = 'medium', category = 'general') {
+    const level = this._ttsLevel();
+    if (level === 'off' || !text) return;
+    if (level === 'low' && (category === 'join' || category === 'reveal')) return;
     this._voiceSeq += 1;
     this.emit('voice_announce', {
       id: `v-${this._voiceSeq}`,
@@ -85,7 +127,8 @@ export class GameEngine extends EventEmitter {
         streak: 0,
         streakShields: 0,
         lastDelta: 0,
-        correctCount: 0
+        correctCount: 0,
+        isBot: isBotId(id)
       };
       this.players.set(id, player);
     } else {
@@ -103,7 +146,11 @@ export class GameEngine extends EventEmitter {
     if (this.running) return;
     this.running = true;
     this.paused = false;
-    this._startNextQuestion();
+    if (this.settingsStore.get().lobbyEnabled) {
+      this._enterLobby();
+    } else {
+      this._startNextQuestion();
+    }
     if (this.autoTick) {
       this._timer = setInterval(() => this.tick(), this.tickIntervalMs);
     }
@@ -127,6 +174,11 @@ export class GameEngine extends EventEmitter {
   resume() {
     if (!this.running || !this.paused) return;
     this.paused = false;
+    if (this.phase === 'LOBBY' && !this.lobby.counting) {
+      this._checkLobbyReady();
+      this.emit('state', this.getPublicState());
+      return;
+    }
     this.phaseEndsAt = this._now() + this.pausedRemainingMs;
     this.emit('state', this.getPublicState());
   }
@@ -134,11 +186,145 @@ export class GameEngine extends EventEmitter {
   skipPhase() {
     if (!this.running) return;
     this.paused = false;
-    if (this.phase === 'IDLE') {
+    if (this.phase === 'IDLE' || this.phase === 'LOBBY') {
+      this.lobby.counting = false;
       this._startNextQuestion();
       return;
     }
     this._advancePhase();
+  }
+
+  // ---------- Màn chờ (LOBBY) ----------
+  _enterLobby() {
+    this.phase = 'LOBBY';
+    this.spin = null;
+    this.currentQuestion = null;
+    this.lobby.joined.clear();
+    this.lobby.counting = false;
+    this.lobby.auto = false;
+    this.phaseStartedAt = this._now();
+    this.phaseEndsAt = 0;
+    this._checkLobbyReady();
+    this.emit('state', this.getPublicState());
+  }
+
+  enterLobby() {
+    if (!this.running) return;
+    this.players.clear();
+    this.matchUsedQuestionIds.clear();
+    this.currentQuestionMultipliers.clear();
+    this.nextQuestionMultipliers.clear();
+    this._announcedUserIds.clear();
+    this.questionNumber = 0;
+    this.paused = false;
+    this._enterLobby();
+  }
+
+  _isSimulatedId(id) {
+    return /^(bot-|sim-)/.test(String(id || ''));
+  }
+
+  /**
+   * Khi đang kết nối TikTok: dùng số người xem thực tế (TikTok cập nhật cả khi có người rời)
+   * cộng thêm các bot / người giả lập đang ở trong sảnh chờ (vì TikTok không đếm bot cục bộ).
+   * Khi chưa kết nối (chỉ giả lập/bot): đếm số người đã vào phòng hoặc comment.
+   */
+  _lobbyPlayerCount() {
+    if (!this.lobby.live) return this.lobby.joined.size;
+    let simCount = 0;
+    for (const id of this.lobby.joined.keys()) {
+      if (this._isSimulatedId(id)) simCount += 1;
+    }
+    return this.lobby.viewers + simCount;
+  }
+
+  trimLobbyBots(maxBots = 0) {
+    const limit = Math.max(0, Math.floor(Number(maxBots) || 0));
+    const botIds = [...this.lobby.joined.keys()].filter(id => String(id).startsWith('bot-'));
+    let changed = false;
+    while (botIds.length > limit) {
+      const removeId = botIds.pop();
+      this.lobby.joined.delete(removeId);
+      changed = true;
+    }
+    if (changed && this.phase === 'LOBBY') {
+      const wasCounting = this.lobby.counting;
+      this._checkLobbyReady();
+      if (!wasCounting || !this.lobby.counting) {
+        this.emit('state', this.getPublicState());
+      }
+    }
+    return changed;
+  }
+
+  clearLobbyBots() {
+    return this.trimLobbyBots(0);
+  }
+
+  _startLobbyCountdown() {
+    if (this.phase !== 'LOBBY' || this.lobby.counting) return false;
+    this.lobby.counting = true;
+    this.phaseStartedAt = this._now();
+    this.phaseEndsAt = this.phaseStartedAt + LOBBY_COUNTDOWN_MS;
+    this._emitVoice(buildLobbyStartLine(), 'high', 'lobby');
+    this.emit('state', this.getPublicState());
+    return true;
+  }
+
+  startFromLobby() {
+    if (!this.running || this.phase !== 'LOBBY') return false;
+    this.paused = false;
+    const started = this._startLobbyCountdown();
+    if (started) this.lobby.auto = false; // admin bấm → không tự huỷ
+    return started;
+  }
+
+  _checkLobbyReady() {
+    if (this.phase !== 'LOBBY' || this.paused) return;
+    const target = this.settingsStore.get().lobbyMinPlayers ?? 0;
+    const enough = target > 0 && this._lobbyPlayerCount() >= target;
+    if (!this.lobby.counting) {
+      if (enough && this._startLobbyCountdown()) this.lobby.auto = true;
+    } else if (this.lobby.auto && !enough) {
+      // Có người rời live làm tụt dưới mốc → huỷ đếm ngược tự động, quay lại chờ
+      this.lobby.counting = false;
+      this.lobby.auto = false;
+      this.phaseEndsAt = 0;
+      this.emit('state', this.getPublicState());
+    }
+  }
+
+  setViewerCount(count, live = true) {
+    const n = Math.max(0, Math.round(Number(count) || 0));
+    const isLive = Boolean(live);
+    if (this.lobby.viewers === n && this.lobby.live === isLive) return;
+    this.lobby.viewers = n;
+    this.lobby.live = isLive;
+    if (this.phase === 'LOBBY') {
+      const wasCounting = this.lobby.counting;
+      this._checkLobbyReady();
+      if (!wasCounting && !this.lobby.counting) {
+        this.emit('state', this.getPublicState());
+      }
+    }
+  }
+
+  _lobbyTouch(userId, nickname, avatar = '') {
+    const id = String(userId || nickname || 'anon');
+    const safeName = maskBanned(nickname || 'Người chơi');
+    const prev = this.lobby.joined.get(id);
+    this.lobby.joined.delete(id); // Move newest to end
+    this.lobby.joined.set(id, {
+      userId: id,
+      nickname: safeName,
+      avatar: String(avatar || prev?.avatar || ''),
+      at: this._now()
+    });
+    const wasCounting = this.lobby.counting;
+    this._checkLobbyReady();
+    if (!wasCounting && !this.lobby.counting) {
+      this.emit('state', this.getPublicState());
+    }
   }
 
   tryResumeFromIdle() {
@@ -149,6 +335,7 @@ export class GameEngine extends EventEmitter {
 
   resetMatch() {
     this.players.clear();
+    this.matchUsedQuestionIds.clear();
     this.currentQuestionMultipliers.clear();
     this.nextQuestionMultipliers.clear();
     this._announcedUserIds.clear();
@@ -169,16 +356,45 @@ export class GameEngine extends EventEmitter {
 
     if (this.phase === 'IDLE') return;
     const now = this._now();
+    if (this.phase === 'LOBBY') {
+      if (this.lobby.counting && now >= this.phaseEndsAt) {
+        this.lobby.counting = false;
+        this._startNextQuestion();
+      }
+      return;
+    }
     if (now >= this.phaseEndsAt) {
       this._advancePhase();
       return;
     }
 
-    if (this.phase === 'QUESTION') {
+    if (this.phase === 'QUESTION' || this.phase === 'INTERMISSION') {
+      const totalMs = this.phase === 'QUESTION'
+        ? this.questionTotalMs
+        : Math.max(1000, this.phaseEndsAt - this.phaseStartedAt);
+      const remainingMs = Math.max(0, this.phaseEndsAt - now);
+
+      // Nếu thời gian chờ sang trận mới đủ dài (>= 22s) và có từ 2 câu trở lên, đọc thêm 1 câu khác giữa chừng
+      if (this.phase === 'INTERMISSION' && !this._intermissionMidSpoken && totalMs >= 22_000) {
+        const elapsedMs = now - this.phaseStartedAt;
+        if (elapsedMs >= 10_000 && remainingMs <= totalMs * 0.5 && remainingMs >= 5_000) {
+          this._intermissionMidSpoken = true;
+          const settings = this.settingsStore.get();
+          const lines = settings.audio?.intermissionLines || [];
+          if (lines.length >= 2) {
+            const extra = pickCustomLine('intermission_custom', lines, {
+              matchNumber: this.matchNumber,
+              likeTarget: settings.likeTarget
+            });
+            if (extra) this._emitVoice(extra, 'medium', 'intermission');
+          }
+        }
+      }
+
       this.emit('tick', {
         phase: this.phase,
-        remainingMs: Math.max(0, this.phaseEndsAt - now),
-        totalMs: this.questionTotalMs,
+        remainingMs,
+        totalMs,
         answerCount: this.answers.size,
         likes: this.likes,
         likeTarget: this.settingsStore.get().likeTarget
@@ -188,7 +404,11 @@ export class GameEngine extends EventEmitter {
 
   _advancePhase() {
     const settings = this.settingsStore.get();
-    if (this.phase === 'QUESTION') {
+    if (this.phase === 'INTERMISSION') {
+      this._startNextQuestion();
+    } else if (this.phase === 'SPIN') {
+      this._beginQuestion(this.spin?.category || null);
+    } else if (this.phase === 'QUESTION') {
       this._enterReveal();
     } else if (this.phase === 'REVEAL') {
       if (this.questionNumber >= settings.questionsPerMatch) {
@@ -199,7 +419,6 @@ export class GameEngine extends EventEmitter {
     } else if (this.phase === 'LEADERBOARD') {
       this._startNextQuestion();
     } else if (this.phase === 'PODIUM') {
-      // Reset match scores & streaks, but preserve queued gift multipliers & streak shields sent during PODIUM
       for (const [uid, p] of this.players.entries()) {
         p.score = 0;
         p.streak = 0;
@@ -210,16 +429,74 @@ export class GameEngine extends EventEmitter {
         }
       }
       this.currentQuestionMultipliers.clear();
+      this.matchUsedQuestionIds.clear();
       this._announcedUserIds.clear();
       this.questionNumber = 0;
       this.matchNumber += 1;
-      this._startNextQuestion();
+      if ((settings.intermissionDurationSec ?? 0) > 0) {
+        this._enterIntermission();
+      } else {
+        this._startNextQuestion();
+      }
     }
+  }
+
+  _enterIntermission() {
+    const settings = this.settingsStore.get();
+    this.phase = 'INTERMISSION';
+    this.spin = null;
+    this.currentQuestion = null;
+    this.lastRevealStats = null;
+    this._intermissionMidSpoken = false;
+    this._questionsUntilRandomLine = null;
+    this.phaseStartedAt = this._now();
+    this.phaseEndsAt = this.phaseStartedAt + settings.intermissionDurationSec * 1000;
+    const line = buildIntermissionLine(this.matchNumber, settings.audio?.intermissionLines);
+    this._emitVoice(line, 'high', 'intermission');
+    this.emit('state', this.getPublicState());
   }
 
   _startNextQuestion() {
     const settings = this.settingsStore.get();
-    const q = this.questionStore.nextQuestion(settings.enabledCategories);
+    const allCats = this.questionStore.getCategories();
+    if (allCats.length === 0) {
+      this.phase = 'IDLE';
+      this.currentQuestion = null;
+      this.spin = null;
+      this.emit('state', this.getPublicState());
+      return;
+    }
+
+    const activeCats = Array.isArray(settings.enabledCategories) && settings.enabledCategories.length > 0
+      ? settings.enabledCategories.filter(c => allCats.includes(c))
+      : allCats;
+    const poolCats = activeCats.length > 0 ? activeCats : allCats;
+
+    if ((settings.spinDurationSec ?? 0) > 0 && poolCats.length >= 2) {
+      const selectedIndex = Math.floor(Math.random() * poolCats.length);
+      this.phase = 'SPIN';
+      this.spin = {
+        categories: poolCats,
+        selectedIndex,
+        category: poolCats[selectedIndex]
+      };
+      this.phaseStartedAt = this._now();
+      this.phaseEndsAt = this.phaseStartedAt + settings.spinDurationSec * 1000;
+      this.emit('state', this.getPublicState());
+      return;
+    }
+
+    this._beginQuestion(null);
+  }
+
+  _beginQuestion(forcedCategory) {
+    const settings = this.settingsStore.get();
+    const q = this.questionStore.nextQuestion(
+      settings.enabledCategories,
+      forcedCategory || null,
+      this.matchUsedQuestionIds
+    );
+    this.spin = null;
     if (!q) {
       this.phase = 'IDLE';
       this.currentQuestion = null;
@@ -227,6 +504,7 @@ export class GameEngine extends EventEmitter {
       return;
     }
 
+    this.matchUsedQuestionIds.add(q.id);
     this.questionNumber += 1;
     this.currentQuestion = q;
     this.phase = 'QUESTION';
@@ -241,11 +519,37 @@ export class GameEngine extends EventEmitter {
     this.timeExtendedThisQuestion = false;
     this.lastRevealStats = null;
 
-    // Move queued gift multipliers to active question
     this.currentQuestionMultipliers = new Map(this.nextQuestionMultipliers);
     this.nextQuestionMultipliers.clear();
 
+    this._maybeEmitRandomMatchLine(settings);
     this.emit('state', this.getPublicState());
+  }
+
+  _maybeEmitRandomMatchLine(settings) {
+    const audio = settings.audio || {};
+    const every = Math.max(0, Math.floor(Number(audio.randomLineEveryQuestions) || 0));
+    const lines = Array.isArray(audio.randomMatchLines) ? audio.randomMatchLines : [];
+    if (every <= 0 || lines.length === 0) return;
+
+    if (this._questionsUntilRandomLine === null || this.questionNumber === 1) {
+      // Không đọc chèn ngay câu đầu tiên của trận (trừ khi cài mỗi 1 câu)
+      this._questionsUntilRandomLine = every === 1 ? 1 : every;
+    }
+
+    this._questionsUntilRandomLine -= 1;
+    if (this._questionsUntilRandomLine <= 0) {
+      const text = pickCustomLine('random_match_custom', lines, {
+        matchNumber: this.matchNumber,
+        likeTarget: settings.likeTarget
+      });
+      if (text) {
+        this._emitVoice(text, 'medium', 'custom_random');
+      }
+      // Lệch nhẹ 0 hoặc +1 câu khi every >= 2 để nghe tự nhiên hơn
+      const jitter = every >= 2 && Math.random() < 0.4 ? 1 : 0;
+      this._questionsUntilRandomLine = every + jitter;
+    }
   }
 
   _enterReveal() {
@@ -258,7 +562,6 @@ export class GameEngine extends EventEmitter {
     const counts = [0, 0, 0, 0];
     const fastestCorrect = [];
 
-    // Reset lastDelta for all players
     for (const p of this.players.values()) {
       p.lastDelta = 0;
     }
@@ -282,7 +585,7 @@ export class GameEngine extends EventEmitter {
         const streakBonus = Math.min(0.5, Math.max(0, (player.streak - 1) * 0.1));
         const streakMultiplier = 1 + streakBonus;
         const giftMultiplier = this.getActiveMultiplier(ans.userId);
-        const points = Math.round(baseAndSpeed * streakMultiplier * giftMultiplier);
+        const points = Math.round(baseAndSpeed * streakMultiplier * giftMultiplier * (player.isBot ? botScoreFactor(player.userId) : 1));
 
         player.score += points;
         player.lastDelta = points;
@@ -304,7 +607,6 @@ export class GameEngine extends EventEmitter {
       }
     }
 
-    // Existing players who did not answer lose streak unless shielded
     for (const player of this.players.values()) {
       if (!answeredIds.has(player.userId) && player.streak > 0) {
         if (player.streakShields > 0) {
@@ -327,7 +629,7 @@ export class GameEngine extends EventEmitter {
 
     const letter = OPTION_LETTERS[correctIdx];
     const correctText = this.currentQuestion.options[correctIdx];
-    this._emitVoice(`Hết giờ! Đáp án đúng là ${letter}, ${correctText}.`, 'medium', 'reveal');
+    this._emitVoice(buildRevealLine(letter, correctText), 'medium', 'reveal');
 
     this.emit('state', this.getPublicState());
   }
@@ -340,11 +642,17 @@ export class GameEngine extends EventEmitter {
 
     const top = this.getLeaderboard(5);
     if (top.length > 0 && top[0].score > 0) {
-      this._emitVoice(
-        `Hiện tại ${speakableName(top[0].nickname)} đang dẫn đầu bảng xếp hạng với ${top[0].score} điểm!`,
-        'high',
-        'leaderboard'
-      );
+      const leaderChanged = top[0].userId !== this._lastLeaderId;
+      this._lastLeaderId = top[0].userId;
+      const level = this._ttsLevel();
+      const shouldSpeak = level === 'normal' || (level === 'low' && (leaderChanged || this.questionNumber % 3 === 0));
+      if (shouldSpeak) {
+        this._emitVoice(
+          buildLeaderboardLine(speakableName(top[0].nickname), top[0].score),
+          'high',
+          'leaderboard'
+        );
+      }
     }
     this.emit('state', this.getPublicState());
   }
@@ -354,31 +662,43 @@ export class GameEngine extends EventEmitter {
     this.phase = 'PODIUM';
     this.phaseStartedAt = this._now();
     this.phaseEndsAt = this.phaseStartedAt + settings.podiumDurationSec * 1000;
+    this._lastLeaderId = null;
 
-    const top = this.getLeaderboard(3);
-    if (top.length > 0 && top[0].score > 0) {
-      let msg = `^Chúc mừng nhà vô địch ${speakableName(top[0].nickname)} với ${top[0].score} điểm!`;
-      if (top[1] && top[1].score > 0) {
-        msg += ` | Về nhì là ${speakableName(top[1].nickname)}.`;
-      }
-      if (top[2] && top[2].score > 0) {
-        msg += ` Và hạng ba thuộc về ${speakableName(top[2].nickname)}!`;
-      }
-      this._emitVoice(msg, 'high', 'podium');
-    } else {
-      this._emitVoice('Trận đấu đã kết thúc! Chuẩn bị bước sang trận mới ngay bây giờ!', 'medium', 'podium');
+    const topPlayers = this.getLeaderboard(3);
+    const champion = topPlayers[0];
+    if (champion && !champion.isBot && champion.score > 0) {
+      const prev = this.matchWinners.get(champion.userId);
+      this.matchWinners.set(champion.userId, {
+        userId: champion.userId,
+        nickname: champion.nickname,
+        avatar: champion.avatar || prev?.avatar || '',
+        wins: (prev?.wins || 0) + 1,
+        lastWinMatch: this.matchNumber,
+        totalScore: (prev?.totalScore || 0) + champion.score
+      });
     }
+
+    const top = topPlayers.map(p => ({
+      name: speakableName(p.nickname),
+      score: p.score
+    }));
+    const priority = top.length > 0 && top[0].score > 0 ? 'high' : 'medium';
+    this._emitVoice(buildPodiumLine(top), priority, 'podium');
 
     this.emit('state', this.getPublicState());
   }
 
   handleComment({ userId, nickname, avatar = '', comment = '' }) {
+    if (this.running && this.phase === 'LOBBY') {
+      this._lobbyTouch(userId || nickname, nickname, avatar);
+      return false;
+    }
     if (!this.running || this.paused || this.phase !== 'QUESTION' || !this.currentQuestion) return false;
     const optionIndex = parseAnswer(comment);
     if (optionIndex === null) return false;
 
     const id = String(userId || nickname || 'anon');
-    if (this.answers.has(id)) return false; // First valid answer wins
+    if (this.answers.has(id)) return false;
 
     const now = this._now();
     const remainingMs = Math.max(0, this.phaseEndsAt - now);
@@ -402,7 +722,11 @@ export class GameEngine extends EventEmitter {
     return true;
   }
 
-  handleLike({ likeCount = 1 }) {
+  handleLike({ userId, nickname, avatar = '', likeCount = 1 }) {
+    if (this.running && !this.paused && this.phase === 'LOBBY') {
+      if (nickname || userId) this._lobbyTouch(userId || nickname, nickname, avatar);
+      return;
+    }
     if (!this.running || this.paused || this.phase !== 'QUESTION' || !this.currentQuestion) return;
     const count = Math.max(1, Math.round(Number(likeCount) || 1));
     this.likes += count;
@@ -414,13 +738,12 @@ export class GameEngine extends EventEmitter {
       this.fiftyFiftyTriggered = true;
       newlyTriggered = true;
       const wrongIndices = [0, 1, 2, 3].filter(i => i !== this.currentQuestion.correctIndex);
-      // Shuffle wrongIndices and take 2
       for (let i = wrongIndices.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [wrongIndices[i], wrongIndices[j]] = [wrongIndices[j], wrongIndices[i]];
       }
       this.eliminatedIndices = wrongIndices.slice(0, 2).sort((a, b) => a - b);
-      this._emitVoice('^Cả phòng đã đủ tim! Kích hoạt trợ giúp năm mươi năm mươi!', 'medium', 'fifty_fifty');
+      this._emitVoice(buildFiftyFiftyLine(), 'medium', 'fifty_fifty');
     }
 
     this.emit('like_progress', {
@@ -434,6 +757,9 @@ export class GameEngine extends EventEmitter {
 
   handleGift({ userId, nickname, avatar = '', giftName = 'Quà tặng', diamondCount = 1, repeatCount = 1 }) {
     if (!this.running) return;
+    if (this.phase === 'LOBBY') {
+      this._lobbyTouch(userId || nickname, nickname, avatar);
+    }
     const settings = this.settingsStore.get();
     const totalDiamonds = Math.max(1, Math.round((Number(diamondCount) || 1) * (Number(repeatCount) || 1)));
     const player = this._ensurePlayer(userId, nickname, avatar);
@@ -484,10 +810,17 @@ export class GameEngine extends EventEmitter {
 
     this.emit('gift_event', payload);
     this._giftThanker.bigDiamonds = settings.giftMediumDiamonds;
-    if (this._giftThanker.shouldThank(player.userId, totalDiamonds, this._now())) {
-      const hypePrefix = tier === 'small' ? '' : '^';
+    const level = this._ttsLevel();
+    const allowGiftVoice = level === 'normal' || (level === 'low' && tier !== 'small');
+    if (allowGiftVoice && this._giftThanker.shouldThank(player.userId, totalDiamonds, this._now())) {
       this._emitVoice(
-        `${hypePrefix}Cảm ơn ${speakableName(player.nickname)} đã tặng ${payload.giftName}! ${effectText}`,
+        buildGiftLine({
+          name: speakableName(player.nickname),
+          giftName: payload.giftName,
+          effectText,
+          tier,
+          safeMode: Boolean(settings.tiktokSafeMode)
+        }),
         voicePriority,
         'gift'
       );
@@ -499,6 +832,9 @@ export class GameEngine extends EventEmitter {
     const name = String(nickname || '').trim();
     if (!name) return;
     const id = String(userId || name);
+    if (this.phase === 'LOBBY') {
+      this._lobbyTouch(id, name, avatar);
+    }
     if (this._announcedUserIds.has(id)) return;
     this._announcedUserIds.add(id);
 
@@ -515,28 +851,52 @@ export class GameEngine extends EventEmitter {
     const batch = this._pendingJoins.splice(0, this._pendingJoins.length);
     this._lastJoinVoiceAt = now;
 
-    if (batch.length === 1) {
-      this._emitVoice(`Chào mừng ${speakableName(batch[0].nickname)} vừa tham gia phòng đấu!`, 'low', 'join');
-    } else {
-      const others = batch.length - 1;
-      this._emitVoice(`Chào mừng ${speakableName(batch[0].nickname)} và ${others} bạn mới vừa tham gia!`, 'low', 'join');
-    }
+    this._emitVoice(buildJoinLine(speakableName(batch[0].nickname), batch.length - 1), 'low', 'join');
   }
 
-  getLeaderboard(limit = 5) {
-    return [...this.players.values()]
-      .sort((a, b) => b.score - a.score || b.streak - a.streak || b.correctCount - a.correctCount)
-      .slice(0, limit)
-      .map((p, idx) => ({
-        rank: idx + 1,
+  /**
+   * Bảng xếp hạng. Bằng điểm thì người thật đứng trước bot.
+   * ensureReal: nếu người thật đã ghi điểm nhưng nằm ngoài top, thay bot cuối bảng bằng họ
+   * (giữ hạng thật của họ) để ai chơi thật cũng thấy tên mình.
+   */
+  getLeaderboard(limit = 10, { ensureReal = false } = {}) {
+    const sorted = [...this.players.values()]
+      .sort((a, b) => b.score - a.score || Number(a.isBot) - Number(b.isBot) || b.streak - a.streak || b.correctCount - a.correctCount);
+    const rankOf = new Map(sorted.map((p, i) => [p.userId, i + 1]));
+    let picked = sorted.slice(0, limit);
+    if (ensureReal) {
+      const missing = sorted.slice(limit).filter(p => !p.isBot && p.score > 0);
+      for (const real of missing) {
+        let botIdx = -1;
+        for (let i = picked.length - 1; i >= 0; i--) {
+          if (picked[i].isBot) { botIdx = i; break; }
+        }
+        if (botIdx === -1) break;
+        picked.splice(botIdx, 1);
+        picked.push(real);
+      }
+      picked = picked.sort((a, b) => rankOf.get(a.userId) - rankOf.get(b.userId));
+    }
+    return picked
+      .map((p) => ({
+        rank: rankOf.get(p.userId),
+        isBot: Boolean(p.isBot),
         userId: p.userId,
         nickname: p.nickname,
         avatar: p.avatar,
         score: p.score,
         streak: p.streak,
         streakShields: p.streakShields,
-        lastDelta: p.lastDelta
+        lastDelta: p.lastDelta,
+        wins: this.matchWinners.get(p.userId)?.wins || 0
       }));
+  }
+
+  /** Danh sách người chơi thắng nhiều trận nhất trong phiên live */
+  getHallOfFame(limit = 5) {
+    return [...this.matchWinners.values()]
+      .sort((a, b) => b.wins - a.wins || b.lastWinMatch - a.lastWinMatch || b.totalScore - a.totalScore)
+      .slice(0, limit);
   }
 
   getPublicState() {
@@ -556,6 +916,33 @@ export class GameEngine extends EventEmitter {
         }
       : null;
 
+    // TikTok không báo từng người rời live → khi đang live, giới hạn người thật theo số mắt xem hiện tại,
+    // nhưng vẫn giữ nguyên các bot/người giả lập đang bật để test/điền sảnh chờ.
+    const activeJoined = [...this.lobby.joined.values()].reverse();
+    let stillHere = activeJoined;
+    if (this.lobby.live) {
+      let realKept = 0;
+      stillHere = activeJoined.filter((p) => {
+        if (this._isSimulatedId(p.userId)) return true;
+        if (realKept < this.lobby.viewers) {
+          realKept += 1;
+          return true;
+        }
+        return false;
+      });
+    }
+    const lobbyState = this.phase === 'LOBBY'
+      ? {
+          players: this._lobbyPlayerCount(),
+          viewers: this.lobby.viewers,
+          live: this.lobby.live,
+          joined: stillHere.length,
+          target: settings.lobbyMinPlayers ?? 0,
+          counting: this.lobby.counting,
+          recent: stillHere.slice(0, 16)
+        }
+      : null;
+
     return {
       running: this.running,
       paused: this.paused,
@@ -567,6 +954,8 @@ export class GameEngine extends EventEmitter {
       totalMs: this.phase === 'QUESTION'
         ? this.questionTotalMs
         : Math.max(1000, this.phaseEndsAt - this.phaseStartedAt),
+      lobby: lobbyState,
+      spin: this.phase === 'SPIN' ? this.spin : null,
       question: safeQuestion,
       answerCount: this.answers.size,
       likes: this.likes,
@@ -574,9 +963,13 @@ export class GameEngine extends EventEmitter {
       fiftyFiftyTriggered: this.fiftyFiftyTriggered,
       eliminatedIndices: [...this.eliminatedIndices],
       revealStats: this.phase === 'REVEAL' ? this.lastRevealStats : null,
-      leaderboard: this.getLeaderboard(5),
+      leaderboard: this.getLeaderboard(10, { ensureReal: true }),
       podium: this.phase === 'PODIUM' ? this.getLeaderboard(3) : null,
+      hallOfFame: this.getHallOfFame(5),
       totalPlayers: this.players.size,
+      giftMediumDiamonds: settings.giftMediumDiamonds,
+      giftLargeDiamonds: settings.giftLargeDiamonds,
+      tiktokSafeMode: Boolean(settings.tiktokSafeMode),
       audioSettings: settings.audio
     };
   }

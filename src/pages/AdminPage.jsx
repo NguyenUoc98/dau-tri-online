@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bot, Copy, ExternalLink, Gift, Heart, Mic, Pause, Play, Plus, RefreshCw,
-  RotateCcw, Save, Search, SkipForward, Trash2, Upload, Volume2, Wifi, WifiOff, AlertTriangle, Edit3
+  RotateCcw, Save, Search, SkipForward, Smartphone, Trash2, Upload, Users, Volume2, Wifi, WifiOff, AlertTriangle, Edit3
 } from 'lucide-react';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -24,7 +24,11 @@ export default function AdminPage() {
   const [categories, setCategories] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [botEnabled, setBotEnabled] = useState(false);
+  const [botAllowGifts, setBotAllowGifts] = useState(true);
+  const [botStatus, setBotStatus] = useState(null);
+  const [musicTracks, setMusicTracks] = useState([]);
   const [speaker, setSpeaker] = useState({ activeId: null, count: 0 });
+  const [lanIps, setLanIps] = useState([]);
   const [logs, setLogs] = useState([]);
 
   const [simName, setSimName] = useState('');
@@ -53,7 +57,11 @@ export default function AdminPage() {
       setGame(st.game);
       setSettings(st.settings);
       setBotEnabled(st.botCrowdEnabled);
+      setBotAllowGifts(st.botCrowdGifts !== false);
+      setBotStatus(st.botStatus || null);
+      setMusicTracks(st.musicTracks || []);
       setSpeaker(st.speaker || { activeId: null, count: 0 });
+      setLanIps(st.lanIps || []);
       setLogs(st.logs || []);
       setQuestions(qd.questions || []);
       setCategories(qd.categories || []);
@@ -76,7 +84,11 @@ export default function AdminPage() {
         try {
           const msg = JSON.parse(ev.data);
           if (msg.type === 'tiktok_status') setTiktok(msg.data);
-          else if (msg.type === 'bot_status') setBotEnabled(msg.data.enabled);
+          else if (msg.type === 'bot_status') {
+            setBotEnabled(msg.data.enabled);
+            if (typeof msg.data.allowGifts === 'boolean') setBotAllowGifts(msg.data.allowGifts);
+            setBotStatus(msg.data);
+          }
           else if (msg.type === 'speaker') setSpeaker(msg.data);
           else if (msg.type === 'state') setGame(msg.data);
           else if (msg.type === 'log') setLogs(prev => [msg.data, ...prev].slice(0, 50));
@@ -120,7 +132,11 @@ export default function AdminPage() {
   const handleSimulate = async (type, payload = {}) => {
     try {
       const res = await api('/api/simulate', { method: 'POST', body: JSON.stringify({ type, payload }) });
-      if (type === 'botCrowd') setBotEnabled(res.botCrowdEnabled);
+      if (type === 'botCrowd') {
+        setBotEnabled(res.botCrowdEnabled);
+        if (typeof res.botCrowdGifts === 'boolean') setBotAllowGifts(res.botCrowdGifts);
+      }
+      if (res.botStatus) setBotStatus(res.botStatus);
       if (type === 'voiceTest') notify('Đã phát giọng MC tới màn hình /play');
     } catch (err) {
       notify(err.message, true);
@@ -221,6 +237,15 @@ export default function AdminPage() {
           >
             <ExternalLink className="w-4 h-4" /> Mở màn hình 9:16
           </a>
+          {lanIps.length > 0 && (
+            <button
+              onClick={() => copyLink(lanIps[0])}
+              className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-lg cursor-pointer"
+              title={`Mở trên Safari iPhone/iPad cùng Wi-Fi: http://${lanIps[0]}:${window.location.port || '3000'}/play`}
+            >
+              <Smartphone className="w-4 h-4" /> Copy link iPhone ({lanIps[0]})
+            </button>
+          )}
           <button
             onClick={() => copyLink('lvh.me')}
             className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-bold px-3.5 py-2 rounded-lg cursor-pointer"
@@ -291,6 +316,15 @@ export default function AdminPage() {
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
+              {game?.phase === 'LOBBY' ? (
+                <button onClick={() => handleControl('start')} className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer">
+                  <Play className="w-3.5 h-3.5" /> Bắt đầu game ({game.lobby?.players ?? 0} người)
+                </button>
+              ) : (
+                <button onClick={() => handleControl('lobby')} className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer">
+                  <Users className="w-3.5 h-3.5" /> Về màn chờ
+                </button>
+              )}
               <button onClick={() => handleControl('pause')} className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer">
                 <Pause className="w-3.5 h-3.5" /> Tạm dừng
               </button>
@@ -311,7 +345,7 @@ export default function AdminPage() {
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-extrabold text-sm">3. Bộ Giả Lập & Bot Khán Giả</h2>
               <button
-                onClick={() => handleSimulate('botCrowd', { enabled: !botEnabled })}
+                onClick={() => handleSimulate('botCrowd', { enabled: !botEnabled, allowGifts: botAllowGifts })}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-black cursor-pointer ${
                   botEnabled ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
                 }`}
@@ -320,6 +354,60 @@ export default function AdminPage() {
                 {botEnabled ? 'Tắt Bot Khán Giả' : 'Bật Bot Khán Giả'}
               </button>
             </div>
+
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300 mb-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={botAllowGifts}
+                onChange={e => handleSimulate('botCrowd', { allowGifts: e.target.checked })}
+              />
+              🎁 Cho phép Bot tự động tặng quà
+            </label>
+
+            {settings && (
+              <div className="mb-3 bg-[#0c0f1a] border border-slate-800 rounded-xl p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <label htmlFor="bot-zero-threshold" className="text-slate-300 font-semibold">
+                    📉 Tự giảm dần về 0 bot khi đủ (người thật):
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="bot-zero-threshold"
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={settings.botZeroAtPlayers ?? 15}
+                      onChange={e => setSettings({ ...settings, botZeroAtPlayers: Math.max(0, Number(e.target.value) || 0) })}
+                      className="w-20 bg-[#151929] border border-slate-700 rounded-lg px-2 py-1 text-slate-100 text-xs font-bold text-center"
+                    />
+                    <button
+                      onClick={handleSaveSettings}
+                      className="bg-violet-600 hover:bg-violet-500 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+                    >
+                      Lưu
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Số người thật càng tăng thì bot tự giảm dần theo tỷ lệ; đạt mốc này sẽ về <strong className="text-slate-200">0 bot</strong> (nhập <code>0</code> để tắt tự giảm).
+                </p>
+                {botEnabled && botStatus && (
+                  <div className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border ${
+                    botStatus.pausedByCrowd
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : botStatus.zeroAt > 0 && botStatus.realCount > 0
+                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                        : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                  }`}>
+                    {botStatus.pausedByCrowd
+                      ? `✅ Đủ người thật (${botStatus.realCount}/${botStatus.zeroAt}) → Đang ở 0 bot`
+                      : botStatus.zeroAt > 0
+                        ? `🤖 Đang chạy tối đa ${botStatus.maxBotAnswers} bot/câu • ${botStatus.realCount}/${botStatus.zeroAt} người thật`
+                        : `🤖 Đang chạy tối đa ${botStatus.maxBotAnswers} bot/câu (tắt tự giảm)`}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="space-y-3">
               <div>
@@ -422,26 +510,55 @@ export default function AdminPage() {
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 {[
-                  ['questionDurationSec', 'Hỏi (giây)'],
-                  ['revealDurationSec', 'Mở đáp án (giây)'],
-                  ['leaderboardDurationSec', 'BXH (giây)'],
-                  ['podiumDurationSec', 'Podium (giây)'],
-                  ['questionsPerMatch', 'Số câu/trận'],
-                  ['likeTarget', 'Mốc tim 50/50'],
-                  ['giftMediumDiamonds', 'Xu Quà vừa'],
-                  ['giftLargeDiamonds', 'Xu Quà lớn']
-                ].map(([key, label]) => (
-                  <label key={key} className="flex flex-col gap-1 text-slate-400 font-semibold">
-                    {label}
+                  ['questionDurationSec', 'Hỏi (giây)', 5, 120],
+                  ['revealDurationSec', 'Mở đáp án (giây)', 2, 30],
+                  ['leaderboardDurationSec', 'BXH (giây)', 2, 30],
+                  ['podiumDurationSec', 'Vinh danh Top 3 / Podium (giây)', 3, 60],
+                  ['intermissionDurationSec', 'Chờ sang trận mới (giây, 0 = tắt)', 0, 300],
+                  ['spinDurationSec', 'Vòng quay chủ đề (giây, 0 = tắt)', 0, 30],
+                  ['lobbyMinPlayers', 'Màn chờ: đủ người tự chạy (0 = chờ bấm)', 0, 10000],
+                  ['questionsPerMatch', 'Số câu/trận', 1, 50],
+                  ['likeTarget', 'Mốc tim 50/50', 5, 100000],
+                  ['giftMediumDiamonds', 'Xu Quà vừa', 2, 10000],
+                  ['giftLargeDiamonds', 'Xu Quà lớn', 5, 10000]
+                ].map(([key, label, min, max]) => (
+                  <label key={key} className="flex flex-col justify-between gap-1 text-slate-400 font-semibold">
+                    <span>{label}</span>
                     <input
                       type="number"
-                      value={settings[key]}
+                      min={min}
+                      max={max}
+                      value={settings[key] ?? ''}
                       onChange={e => setSettings({ ...settings, [key]: Number(e.target.value) })}
                       className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
                     />
                   </label>
                 ))}
               </div>
+              <p className="mt-2.5 text-[11px] text-slate-400">
+                ⏱️ Thứ tự luồng trận: <span className="text-slate-300">Vòng quay → Hỏi → Mở đáp án → BXH → (Hết trận) Vinh danh Top 3 → Chờ sang trận mới (0–300s) → Trận mới</span>.
+              </p>
+              <label className="mt-3 flex items-center gap-2 text-xs text-slate-300 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.lobbyEnabled !== false}
+                  onChange={e => setSettings({ ...settings, lobbyEnabled: e.target.checked })}
+                />
+                Hiện màn chờ khi khởi động server (tắt = vào câu hỏi ngay, tránh màn hình tĩnh đầu live)
+              </label>
+
+              <label className="mt-2.5 flex items-start gap-2.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={settings.tiktokSafeMode !== false}
+                  onChange={e => setSettings({ ...settings, tiktokSafeMode: e.target.checked })}
+                />
+                <span>
+                  <strong className="text-emerald-300 block">🛡️ Chế độ An toàn TikTok (Khuyên bật khi live thật)</strong>
+                  <span className="text-slate-400">Chuyển lời đọc MC cảm ơn quà sang câu cảm ơn tự nhiên, tránh bị bóp đề xuất (vẫn giữ bảng chú thích tính năng quà tặng trên màn hình cho người chơi biết luật).</span>
+                </span>
+              </label>
 
               <div className="mt-5 pt-4 border-t border-slate-800 space-y-3">
                 <div className="text-xs font-extrabold text-violet-300 flex items-center gap-1.5">
@@ -449,7 +566,7 @@ export default function AdminPage() {
                 </div>
 
                 {[
-                  ['bgmEnabled', 'bgmVolume', 'Nhạc nền kiểu Kahoot!'],
+                  ['bgmEnabled', 'bgmVolume', 'Nhạc nền (BGM)'],
                   ['sfxEnabled', 'sfxVolume', 'Nhạc hiệu ứng (SFX)'],
                   ['ttsEnabled', 'ttsVolume', 'Giọng đọc MC (TTS)']
                 ].map(([enKey, volKey, label]) => (
@@ -473,6 +590,38 @@ export default function AdminPage() {
                     <span className="text-right text-slate-400">{Math.round(settings.audio[volKey] * 100)}%</span>
                   </div>
                 ))}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+                  <label className="flex flex-col gap-1 text-slate-400 font-semibold">
+                    Mức độ MC nói (chống bị nhận diện bot lặp)
+                    <select
+                      value={settings.audio.ttsLevel || 'low'}
+                      onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsLevel: e.target.value } })}
+                      className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
+                    >
+                      <option value="low">Ít — Chỉ điểm nhấn (Podium, 50/50, Quà vừa/lớn, đổi ngôi đầu) ⭐</option>
+                      <option value="normal">Vừa — Đọc đầy đủ với nhiều mẫu câu xoay vòng</option>
+                      <option value="off">Tắt — MC im lặng hoàn toàn (tự dẫn bằng mic thật)</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-slate-400 font-semibold">
+                    Nguồn nhạc nền ({musicTracks.length} bài trong thư mục music/)
+                    <select
+                      value={settings.audio.bgmSource || 'files'}
+                      onChange={e => setSettings({ ...settings, audio: { ...settings.audio, bgmSource: e.target.value } })}
+                      className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
+                    >
+                      <option value="files">File MP3 dài trong thư mục music/ (An toàn nhất) ⭐</option>
+                      <option value="synth">Nhạc tổng hợp Web Audio (biến tấu 64 bước)</option>
+                      <option value="off">Tắt nhạc trong web (dùng nhạc LIVE Studio)</option>
+                    </select>
+                  </label>
+                </div>
+                {settings.audio.bgmSource === 'files' && musicTracks.length === 0 && (
+                  <p className="text-[11px] text-amber-300/90">
+                    💡 Thư mục <code>music/</code> hiện chưa có file <code>.mp3</code> nào (nhạc web đang giữ im lặng an toàn). Hãy thả 2–5 bài nhạc lofi/không bản quyền vào thư mục <code>music/</code> rồi tải lại trang live.
+                  </p>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs pt-1">
                   <label className="flex flex-col gap-1 text-slate-400 font-semibold sm:col-span-2">
@@ -511,6 +660,106 @@ export default function AdminPage() {
                       <option value="+4%">Tươi sáng (+4%)</option>
                     </select>
                   </label>
+                </div>
+
+                {/* Câu MC cài sẵn: chờ trận mới & nói ngẫu nhiên trong trận */}
+                <div className="mt-3 pt-3 border-t border-slate-800/80 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-cyan-300">
+                      💬 Câu MC cài sẵn (chờ trận mới &amp; nói ngẫu nhiên trong trận)
+                    </span>
+                    <button
+                      onClick={handleSaveSettings}
+                      className="inline-flex items-center gap-1 bg-violet-600 hover:bg-violet-500 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+                    >
+                      <Save className="w-3 h-3" /> Lưu câu MC
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Mỗi dòng là 1 câu (MC tự chọn ngẫu nhiên không lặp liên tiếp). Hỗ trợ <code>{'{match}'}</code> = số trận, <code>{'{likeTarget}'}</code> = mốc tim 50/50, <code>^</code> hô to, <code>|</code> ngắt nhịp.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-slate-300 font-bold">
+                          ⏳ Câu nói lúc chờ sang trận mới ({(settings.audio.intermissionLines || []).filter(s => s.trim()).length} câu)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = (settings.audio.intermissionLines || []).map(s => s.trim()).filter(Boolean);
+                            if (!list.length) return notify('Chưa có câu chờ trận mới nào', true);
+                            const sample = list[Math.floor(Math.random() * list.length)]
+                              .replace(/\{match\}/gi, String((game?.matchNumber || 1) + 1))
+                              .replace(/\{likeTarget\}/gi, String(settings.likeTarget || 100));
+                            handleSimulate('voiceTest', { text: sample });
+                          }}
+                          className="text-[11px] text-violet-300 hover:text-violet-200 font-bold cursor-pointer"
+                        >
+                          🔊 Đọc thử
+                        </button>
+                      </div>
+                      <textarea
+                        rows={5}
+                        value={(settings.audio.intermissionLines || []).join('\n')}
+                        onChange={e => setSettings({
+                          ...settings,
+                          audio: { ...settings.audio, intermissionLines: e.target.value.split('\n') }
+                        })}
+                        placeholder="Nhập mỗi câu 1 dòng..."
+                        className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 text-xs leading-relaxed resize-y"
+                      />
+                      <span className="text-[11px] text-slate-500">
+                        Đọc ngay khi vào màn chờ trận mới (nếu chờ ≥ 22 giây sẽ đọc thêm 1 câu giữa chừng).
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-slate-300 font-bold">
+                          🎲 Câu nói ngẫu nhiên trong trận ({(settings.audio.randomMatchLines || []).filter(s => s.trim()).length} câu)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = (settings.audio.randomMatchLines || []).map(s => s.trim()).filter(Boolean);
+                            if (!list.length) return notify('Chưa có câu ngẫu nhiên nào', true);
+                            const sample = list[Math.floor(Math.random() * list.length)]
+                              .replace(/\{match\}/gi, String(game?.matchNumber || 1))
+                              .replace(/\{likeTarget\}/gi, String(settings.likeTarget || 100));
+                            handleSimulate('voiceTest', { text: sample });
+                          }}
+                          className="text-[11px] text-violet-300 hover:text-violet-200 font-bold cursor-pointer"
+                        >
+                          🔊 Đọc thử
+                        </button>
+                      </div>
+                      <textarea
+                        rows={5}
+                        value={(settings.audio.randomMatchLines || []).join('\n')}
+                        onChange={e => setSettings({
+                          ...settings,
+                          audio: { ...settings.audio, randomMatchLines: e.target.value.split('\n') }
+                        })}
+                        placeholder="Nhập mỗi câu 1 dòng..."
+                        className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 text-xs leading-relaxed resize-y"
+                      />
+                      <label className="flex items-center justify-between gap-2 text-[11px] text-slate-400 font-semibold">
+                        <span>Tần suất nói trong trận (mỗi bao nhiêu câu, 0 = tắt):</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={settings.audio.randomLineEveryQuestions ?? 3}
+                          onChange={e => setSettings({
+                            ...settings,
+                            audio: { ...settings.audio, randomLineEveryQuestions: Math.max(0, Number(e.target.value) || 0) }
+                          })}
+                          className="w-16 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2 py-1 text-slate-100 text-center font-bold"
+                        />
+                      </label>
+                    </div>
+                  </div>
                 </div>
               </div>
 

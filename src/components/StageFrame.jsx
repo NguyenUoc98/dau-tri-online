@@ -9,18 +9,26 @@ export function StageFrame({ children }) {
 
   useEffect(() => {
     const fit = () => {
-      setScale(Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H));
+      const vw = window.visualViewport?.width || window.innerWidth;
+      const vh = window.visualViewport?.height || window.innerHeight;
+      setScale(Math.min(vw / STAGE_W, vh / STAGE_H));
     };
     fit();
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    window.addEventListener('orientationchange', fit);
+    window.visualViewport?.addEventListener('resize', fit);
+    return () => {
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('orientationchange', fit);
+      window.visualViewport?.removeEventListener('resize', fit);
+    };
   }, []);
 
   return (
-    <div className="w-screen h-screen flex items-center justify-center bg-[#07040f] overflow-hidden">
+    <div className="w-[100dvw] h-[100dvh] flex items-center justify-center bg-[#eef2f9] overflow-hidden">
       <div
         style={{ width: STAGE_W * scale, height: STAGE_H * scale }}
-        className="relative overflow-hidden shadow-[0_0_80px_rgba(0,0,0,0.8)]"
+        className="relative overflow-hidden shadow-[0_0_48px_rgba(28,45,90,0.12)]"
       >
         <div
           className="stage-bg absolute left-0 top-0 select-none overflow-hidden"

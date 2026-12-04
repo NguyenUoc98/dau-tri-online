@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
-import { createAppServer } from '../server/index.js';
+import { createAppServer, computeBotScale, BOT_MAX_ANSWERS, isAllowedHost } from '../server/index.js';
 
 function createTempDataDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-server-'));
@@ -27,8 +27,16 @@ test('HTTP API and WebSocket broadcast work end-to-end with simulation', async (
     const stateRes = await fetch(`${baseUrl}/api/state`);
     assert.equal(stateRes.status, 200);
     const stateData = await stateRes.json();
-    assert.equal(stateData.game.phase, 'QUESTION');
+    assert.equal(stateData.game.phase, 'LOBBY');
     assert.ok(stateData.settings);
+
+    // 1b. Admin bỏ qua màn chờ → vào câu hỏi ngay
+    const skipRes = await fetch(`${baseUrl}/api/game/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'skip' })
+    });
+    assert.equal((await skipRes.json()).game.phase, 'QUESTION');
 
     // 2. Question CRUD
     const createRes = await fetch(`${baseUrl}/api/questions`, {
@@ -87,6 +95,154 @@ test('HTTP API and WebSocket broadcast work end-to-end with simulation', async (
     assert.ok(received.some(m => m.type === 'voice_announce'));
 
     ws.close();
+  } finally {
+    await appServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('computeBotScale fades bots smoothly down to 0 at botZeroAtPlayers threshold', () => {
+  // threshold = 0 disables auto-fade
+  const off = computeBotScale(50, 0, 20);
+  assert.equal(off.ratio, 1);
+  assert.equal(off.maxBotAnswers, BOT_MAX_ANSWERS);
+  assert.equal(off.maxLobbyBots, 20);
+  assert.equal(off.pausedByCrowd, false);
+
+  // 0 real viewers -> full bots
+  const empty = computeBotScale(0, 20, 20);
+  assert.equal(empty.ratio, 1);
+  assert.equal(empty.maxBotAnswers, BOT_MAX_ANSWERS);
+  assert.equal(empty.maxLobbyBots, 20);
+  assert.equal(empty.pausedByCrowd, false);
+
+  // 10/20 real viewers -> half bots
+  const half = computeBotScale(10, 20, 20);
+  assert.equal(half.ratio, 0.5);
+  assert.equal(half.maxBotAnswers, Math.round(BOT_MAX_ANSWERS * 0.5));
+  assert.equal(half.maxLobbyBots, 10);
+  assert.equal(half.activePool, 10);
+  assert.equal(half.pausedByCrowd, false);
+
+  // 18/20 real viewers -> minimal bots (>= 1 until threshold reached)
+  const almost = computeBotScale(18, 20, 20);
+  assert.ok(almost.maxBotAnswers >= 1 && almost.maxBotAnswers < half.maxBotAnswers);
+  assert.equal(almost.pausedByCrowd, false);
+
+  // 20/20 and above -> 0 bots completely
+  for (const n of [20, 25, 100]) {
+    const zero = computeBotScale(n, 20, 20);
+    assert.equal(zero.ratio, 0);
+    assert.equal(zero.maxBotAnswers, 0);
+    assert.equal(zero.maxLobbyBots, 0);
+    assert.equal(zero.activePool, 0);
+    assert.equal(zero.pausedByCrowd, true);
+  }
+});
+
+test('bot crowd scales down and trims lobby bots to 0 when real players hit botZeroAtPlayers', async () => {
+  const dataDir = createTempDataDir();
+  const appServer = createAppServer({ port: 0, dataDir });
+  const port = await appServer.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // Configure botZeroAtPlayers = 4 and disable auto-start in lobby so we stay in LOBBY
+    const putRes = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ botZeroAtPlayers: 4, lobbyMinPlayers: 0 })
+    });
+    assert.equal(putRes.status, 200);
+    assert.equal((await putRes.json()).botZeroAtPlayers, 4);
+
+    // Enable bots and seed 3 bots in lobby
+    await fetch(`${baseUrl}/api/simulate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'botCrowd', payload: { enabled: true } })
+    });
+    appServer.engine.handleMemberJoin({ userId: 'bot-0', nickname: 'Bot 0' });
+    appServer.engine.handleMemberJoin({ userId: 'bot-1', nickname: 'Bot 1' });
+    appServer.engine.handleMemberJoin({ userId: 'bot-2', nickname: 'Bot 2' });
+
+    // Simulate 2 real members joining -> halfway (2/4)
+    for (let i = 1; i <= 2; i++) {
+      await fetch(`${baseUrl}/api/simulate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'member', payload: { userId: `real-${i}`, nickname: `Real ${i}` } })
+      });
+    }
+    let st = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(st.botStatus.realCount, 2);
+    assert.equal(st.botStatus.zeroAt, 4);
+    assert.equal(st.botStatus.pausedByCrowd, false);
+    assert.equal(st.botStatus.maxBotAnswers, Math.round(BOT_MAX_ANSWERS * 0.5));
+
+    // Simulate 2 more real members -> reaches 4/4 => 0 bots and lobby bots trimmed!
+    for (let i = 3; i <= 4; i++) {
+      await fetch(`${baseUrl}/api/simulate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'member', payload: { userId: `real-${i}`, nickname: `Real ${i}` } })
+      });
+    }
+    st = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(st.botStatus.realCount, 4);
+    assert.equal(st.botStatus.pausedByCrowd, true);
+    assert.equal(st.botStatus.maxBotAnswers, 0);
+    assert.equal(st.botStatus.maxLobbyBots, 0);
+    const remainingLobbyBots = [...appServer.engine.lobby.joined.keys()].filter(id => id.startsWith('bot-'));
+    assert.equal(remainingLobbyBots.length, 0);
+  } finally {
+    await appServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('isAllowedHost permits localhost, private LAN IPs, and .local while rejecting public hosts', async () => {
+  for (const ok of [
+    'localhost:3000',
+    '127.0.0.1:3000',
+    'lvh.me:3000',
+    '[::1]:3000',
+    '192.168.1.15:3000',
+    '10.0.0.5:3000',
+    '172.16.0.2:3000',
+    '172.31.255.1:3000',
+    '169.254.10.20:3000',
+    'macbook-pro.local:3000'
+  ]) {
+    assert.equal(isAllowedHost(ok), true, `Expected allowed: ${ok}`);
+  }
+
+  for (const bad of [
+    'evil.com',
+    'evil.com:3000',
+    '8.8.8.8:3000',
+    '172.32.0.1:3000',
+    '192.168.1.999:3000',
+    'localhost.evil.com:3000'
+  ]) {
+    assert.equal(isAllowedHost(bad), false, `Expected blocked: ${bad}`);
+  }
+
+  const dataDir = createTempDataDir();
+  const appServer = createAppServer({ port: 0, dataDir });
+  const port = await appServer.start();
+  try {
+    const allowedRes = await fetch(`http://127.0.0.1:${port}/api/state`, {
+      headers: { Origin: `http://192.168.1.15:${port}` }
+    });
+    assert.equal(allowedRes.status, 200);
+    const body = await allowedRes.json();
+    assert.ok(Array.isArray(body.lanIps));
+
+    const blockedRes = await fetch(`http://127.0.0.1:${port}/api/state`, {
+      headers: { Origin: 'http://evil.com' }
+    });
+    assert.equal(blockedRes.status, 403);
   } finally {
     await appServer.close();
     fs.rmSync(dataDir, { recursive: true, force: true });

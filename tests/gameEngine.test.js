@@ -24,10 +24,12 @@ function createFixture(settingOverrides = {}) {
     revealDurationSec: 5,
     leaderboardDurationSec: 6,
     podiumDurationSec: 10,
+    intermissionDurationSec: 0,
     questionsPerMatch: 2,
     likeTarget: 100,
     giftMediumDiamonds: 10,
     giftLargeDiamonds: 100,
+    lobbyEnabled: false,
     ...settingOverrides
   });
   let now = 1_000_000;
@@ -267,3 +269,415 @@ test('gifts during PODIUM carry over into next match, pause protects +5s gift, a
   }
 });
 
+
+test('spin wheel picks a category before each question when 2+ categories exist', () => {
+  const { engine, advance, cleanup } = createFixture({ spinDurationSec: 4 });
+  try {
+    engine.questionStore.add({ category: 'Lịch sử', question: 'LS1?', options: ['1', '2', '3', '4'], correctIndex: 0 });
+    engine.questionStore.add({ category: 'Lịch sử', question: 'LS2?', options: ['1', '2', '3', '4'], correctIndex: 0 });
+    engine.start();
+    assert.equal(engine.phase, 'SPIN');
+    const st = engine.getPublicState();
+    assert.ok(st.spin.categories.length >= 2);
+    assert.equal(st.spin.categories[st.spin.selectedIndex], st.spin.category);
+    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'U1', comment: 'A' }), false);
+    const picked = st.spin.category;
+    advance(4000);
+    assert.equal(engine.phase, 'QUESTION');
+    assert.equal(engine.questionNumber, 1);
+    assert.equal(engine.currentQuestion.category, picked);
+    assert.equal(engine.getPublicState().spin, null);
+  } finally {
+    cleanup();
+  }
+});
+
+test('spin wheel is skipped when spinDurationSec is 0', () => {
+  const { engine, cleanup } = createFixture({ spinDurationSec: 0 });
+  try {
+    engine.questionStore.add({ category: 'Lịch sử', question: 'LS1?', options: ['1', '2', '3', '4'], correctIndex: 0 });
+    engine.start();
+    assert.equal(engine.phase, 'QUESTION');
+  } finally {
+    cleanup();
+  }
+});
+
+test('lobby waits for enough players, then counts down into the first question', () => {
+  const { engine, advance, cleanup } = createFixture({ lobbyEnabled: true, lobbyMinPlayers: 3 });
+  try {
+    engine.start();
+    assert.equal(engine.phase, 'LOBBY');
+    engine.handleMemberJoin({ userId: 'a', nickname: 'An' });
+    assert.equal(engine.handleComment({ userId: 'b', nickname: 'Bình', comment: 'hi' }), false);
+    advance(60_000);
+    assert.equal(engine.phase, 'LOBBY');
+    assert.equal(engine.getPublicState().lobby.players, 2);
+    engine.setViewerCount(5);
+    assert.equal(engine.getPublicState().lobby.counting, true);
+    advance(4000);
+    assert.equal(engine.phase, 'LOBBY');
+    advance(1000);
+    assert.equal(engine.phase, 'QUESTION');
+    assert.equal(engine.questionNumber, 1);
+    assert.equal(engine.getPublicState().lobby, null);
+  } finally {
+    cleanup();
+  }
+});
+
+test('lobby with lobbyMinPlayers 0 only starts when admin starts it', () => {
+  const { engine, advance, cleanup } = createFixture({ lobbyEnabled: true, lobbyMinPlayers: 0 });
+  try {
+    engine.start();
+    engine.setViewerCount(9999);
+    advance(30_000);
+    assert.equal(engine.phase, 'LOBBY');
+    assert.equal(engine.startFromLobby(), true);
+    advance(5000);
+    assert.equal(engine.phase, 'QUESTION');
+    engine.enterLobby();
+    assert.equal(engine.phase, 'LOBBY');
+    assert.equal(engine.questionNumber, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('ttsLevel low/off and tiktokSafeMode curb robotic chatter and gift-baiting speech', () => {
+  const { engine, advance, cleanup, settingsStore } = createFixture({
+    tiktokSafeMode: true,
+    audio: { ttsLevel: 'low', joinCooldownSec: 8 }
+  });
+  try {
+    const voices = [];
+    engine.on('voice_announce', (v) => voices.push(v));
+    engine.start();
+
+    // In 'low' mode: member joins and small gifts do NOT trigger TTS
+    engine.handleMemberJoin({ userId: 'm1', nickname: 'Tuấn' });
+    engine.handleGift({ userId: 'm1', nickname: 'Tuấn', giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
+    assert.equal(voices.length, 0);
+
+    // Medium/large gift triggers natural safe thank-you (no multiplier/point bait)
+    engine.handleGift({ userId: 'm2', nickname: 'Minh', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
+    assert.equal(voices.length, 1);
+    assert.doesNotMatch(voices[0].text, /x5|nhân/i);
+
+    // Reveal does NOT trigger TTS in 'low' mode
+    advance(20_000);
+    assert.equal(engine.phase, 'REVEAL');
+    assert.equal(voices.filter(v => v.category === 'reveal').length, 0);
+
+    // In 'off' mode: even Podium emits zero voice announcements
+    settingsStore.update({ audio: { ttsLevel: 'off' } });
+    advance(5_000); // LEADERBOARD
+    advance(6_000); // Q2
+    advance(20_000); // REVEAL
+    advance(5_000); // PODIUM
+    assert.equal(engine.phase, 'PODIUM');
+    assert.equal(voices.filter(v => v.category === 'podium').length, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('lobby follows live viewer count down when people leave and cancels auto countdown', () => {
+  const { engine, advance, cleanup } = createFixture({ lobbyEnabled: true, lobbyMinPlayers: 5 });
+  try {
+    engine.start();
+    for (const id of ['a', 'b', 'c', 'd']) engine.handleMemberJoin({ userId: id, nickname: id });
+    engine.setViewerCount(6, true);
+    assert.equal(engine.getPublicState().lobby.players, 6);
+    assert.equal(engine.getPublicState().lobby.counting, true);
+    engine.setViewerCount(3, true); // 3 người rời live
+    const st = engine.getPublicState().lobby;
+    assert.equal(st.players, 3); // không giữ số cũ, cũng không lấy số người từng vào (4)
+    assert.equal(st.counting, false);
+    advance(10_000);
+    assert.equal(engine.phase, 'LOBBY');
+    engine.setViewerCount(0, false); // ngắt TikTok → quay về đếm người đã vào phòng
+    assert.equal(engine.getPublicState().lobby.players, 4);
+  } finally {
+    cleanup();
+  }
+});
+
+test('admin-started lobby countdown is not cancelled when viewers drop', () => {
+  const { engine, advance, cleanup } = createFixture({ lobbyEnabled: true, lobbyMinPlayers: 5 });
+  try {
+    engine.start();
+    engine.setViewerCount(2, true);
+    assert.equal(engine.startFromLobby(), true);
+    engine.setViewerCount(1, true);
+    advance(5000);
+    assert.equal(engine.phase, 'QUESTION');
+  } finally {
+    cleanup();
+  }
+});
+
+test('lobby audience list shrinks with live viewer count', () => {
+  const { engine, cleanup } = createFixture({ lobbyEnabled: true, lobbyMinPlayers: 50 });
+  try {
+    engine.start();
+    engine.setViewerCount(3, true);
+    for (const id of ['a', 'b', 'c']) engine.handleMemberJoin({ userId: id, nickname: id });
+    assert.equal(engine.getPublicState().lobby.joined, 3);
+    engine.setViewerCount(1, true); // 2 người rời live
+    const st = engine.getPublicState().lobby;
+    assert.equal(st.joined, 1);
+    assert.deepEqual(st.recent.map(p => p.nickname), ['c']);
+  } finally {
+    cleanup();
+  }
+});
+
+test('bots joining during live LOBBY increment player count and appear alongside real viewers', () => {
+  const { engine, cleanup } = createFixture({ lobbyEnabled: true, lobbyMinPlayers: 5 });
+  try {
+    engine.start();
+    engine.setViewerCount(1, true); // 1 real viewer on TikTok Live
+    engine.handleMemberJoin({ userId: 'real-1', nickname: 'Khán giả thật' });
+    assert.equal(engine.getPublicState().lobby.players, 1);
+
+    // Turn on bots: bots must add to live viewer count & appear in lobby recent list
+    engine.handleMemberJoin({ userId: 'bot-0', nickname: 'Minh Khôi' });
+    engine.handleMemberJoin({ userId: 'bot-1', nickname: 'Ngọc Anh' });
+    const st = engine.getPublicState().lobby;
+    assert.equal(st.players, 3);
+    assert.equal(st.joined, 3);
+    assert.ok(st.recent.some(p => p.nickname === 'Minh Khôi'));
+    assert.ok(st.recent.some(p => p.nickname === 'Khán giả thật'));
+
+    // Clearing bots restores count back to 1 real viewer
+    engine.clearLobbyBots();
+    assert.equal(engine.getPublicState().lobby.players, 1);
+    assert.equal(engine.getPublicState().lobby.joined, 1);
+  } finally {
+    cleanup();
+  }
+});
+
+test('questions never repeat within the same match even when spin wheel switches categories', () => {
+  const { engine, advance, cleanup } = createFixture({ questionsPerMatch: 15, spinDurationSec: 2 });
+  try {
+    // Add 15 more questions across 3 categories (total 18)
+    for (let i = 0; i < 5; i++) {
+      engine.questionStore.add({ category: 'Đố mẹo', question: `Mẹo ${i}?`, options: ['1', '2', '3', '4'], correctIndex: 0 });
+      engine.questionStore.add({ category: 'Lịch sử', question: `Sử ${i}?`, options: ['1', '2', '3', '4'], correctIndex: 1 });
+      engine.questionStore.add({ category: 'Khoa học', question: `KH ${i}?`, options: ['1', '2', '3', '4'], correctIndex: 2 });
+    }
+    engine.start();
+    const askedIds = [];
+    for (let round = 0; round < 15; round++) {
+      if (engine.phase === 'SPIN') advance(2_000);
+      assert.equal(engine.phase, 'QUESTION');
+      askedIds.push(engine.currentQuestion.id);
+      advance(20_000); // REVEAL
+      advance(5_000);  // LEADERBOARD or PODIUM
+      if (engine.phase === 'LEADERBOARD') advance(6_000);
+    }
+    assert.equal(askedIds.length, 15);
+    assert.equal(new Set(askedIds).size, 15, 'No question should ever repeat within a single match');
+  } finally {
+    cleanup();
+  }
+});
+
+test('intermission phase runs between PODIUM and new match with countdown and preserves queued gifts', () => {
+  const { engine, advance, cleanup } = createFixture({
+    questionsPerMatch: 1,
+    intermissionDurationSec: 8,
+    spinDurationSec: 0
+  });
+  try {
+    const voices = [];
+    engine.on('voice_announce', (v) => voices.push(v));
+    engine.start();
+    advance(20_000); // REVEAL
+    advance(5_000);  // PODIUM
+    assert.equal(engine.phase, 'PODIUM');
+
+    // Gift during PODIUM should survive INTERMISSION into Match 2
+    engine.handleGift({ userId: 'u8', nickname: 'Hải', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
+    advance(10_000); // -> INTERMISSION
+    assert.equal(engine.phase, 'INTERMISSION');
+    assert.equal(engine.matchNumber, 2);
+    assert.equal(engine.questionNumber, 0);
+    assert.ok(voices.some(v => v.category === 'intermission'));
+
+    // Still in INTERMISSION after 5s, enters QUESTION after remaining 3s
+    advance(5_000);
+    assert.equal(engine.phase, 'INTERMISSION');
+    advance(3_000);
+    assert.equal(engine.phase, 'QUESTION');
+    assert.equal(engine.questionNumber, 1);
+    assert.equal(engine.getActiveMultiplier('u8'), 5);
+  } finally {
+    cleanup();
+  }
+});
+
+test('bot scores are moderately scaled and a late real player is visible but not instantly top 1', () => {
+  const { engine, advance, cleanup } = createFixture({ questionsPerMatch: 5 });
+  try {
+    engine.start();
+    const correct = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    const wrong = ['A', 'B', 'C', 'D'][(engine.currentQuestion.correctIndex + 1) % 4];
+    // 12 bot trả lời đúng ngay lập tức, người thật trả lời đúng ở giây cuối
+    for (let i = 0; i < 12; i++) engine.handleComment({ userId: `bot-${i}`, nickname: `Bot ${i}`, comment: correct });
+    advance(19_000);
+    engine.handleComment({ userId: 'real-1', nickname: 'Người thật', comment: correct });
+    engine.handleComment({ userId: 'real-2', nickname: 'Người sai', comment: wrong });
+    advance(1_000);
+    const board = engine.getLeaderboard(10, { ensureReal: true });
+    assert.equal(board.length, 10);
+    const real = board.find(p => p.userId === 'real-1');
+    assert.ok(real, 'người thật phải có tên trên bảng');
+    assert.ok(real.rank > 1, 'trả lời chậm ở câu đầu không nên nhảy lên hạng 1');
+    for (let i = 0; i < 12; i++) {
+      const bot = engine.players.get(`bot-${i}`);
+      assert.ok(bot.score >= 440 && bot.score <= 860, `bot score ${bot.score}`);
+    }
+  } finally {
+    cleanup();
+  }
+});
+
+test('ensureReal pulls a low-ranked real scorer into the top list with their true rank', () => {
+  const { engine, cleanup } = createFixture();
+  try {
+    for (let i = 0; i < 12; i++) {
+      const p = engine._ensurePlayer(`bot-${i}`, `Bot ${i}`);
+      p.score = 1000 - i;
+    }
+    const real = engine._ensurePlayer('real-x', 'Khán giả');
+    real.score = 10;
+    const board = engine.getLeaderboard(10, { ensureReal: true });
+    assert.equal(board.length, 10);
+    assert.equal(board[9].userId, 'real-x');
+    assert.equal(board[9].rank, 13);
+    assert.equal(engine.getLeaderboard(10).some(p => p.userId === 'real-x'), false);
+  } finally {
+    cleanup();
+  }
+});
+
+
+test('custom preset MC lines speak during intermission (twice when >= 22s) and randomly in-match', () => {
+  const { engine, advance, cleanup } = createFixture({
+    questionsPerMatch: 4,
+    questionDurationSec: 10,
+    revealDurationSec: 2,
+    leaderboardDurationSec: 2,
+    podiumDurationSec: 3,
+    intermissionDurationSec: 30,
+    audio: {
+      ttsEnabled: true,
+      ttsLevel: 'low',
+      intermissionLines: ['Nghỉ giải lao chuẩn bị trận {match}!', 'Bấm theo dõi kênh nhé cả nhà!'],
+      randomMatchLines: ['Nhanh tay chọn đáp án nhé!', 'Đủ {likeTarget} tim mở 50/50!'],
+      randomLineEveryQuestions: 2
+    }
+  });
+  try {
+    const voices = [];
+    engine.on('voice_announce', (v) => voices.push(v));
+    engine.start(); // Q1: should NOT fire random line immediately
+    assert.equal(voices.filter(v => v.category === 'custom_random').length, 0);
+
+    // Advance through Q1 -> Q2 -> Q3 -> Q4 -> PODIUM -> INTERMISSION
+    advance(10_000); // REVEAL Q1
+    advance(2_000);  // LB Q1
+    advance(2_000);  // Q2 (triggers first custom_random)
+    const randomAfterQ2 = voices.filter(v => v.category === 'custom_random');
+    assert.equal(randomAfterQ2.length, 1);
+    assert.ok(
+      randomAfterQ2[0].text === 'Nhanh tay chọn đáp án nhé!' ||
+      randomAfterQ2[0].text === 'Đủ 100 tim mở 50/50!'
+    );
+
+    // Finish match to enter INTERMISSION
+    advance(10_000); advance(2_000); advance(2_000); // Q3
+    advance(10_000); advance(2_000); advance(2_000); // Q4
+    advance(10_000); // REVEAL Q4
+    advance(2_000);  // PODIUM
+    advance(3_000);  // INTERMISSION (30s)
+    assert.equal(engine.phase, 'INTERMISSION');
+    assert.equal(engine.matchNumber, 2);
+
+    const interVoices1 = voices.filter(v => v.category === 'intermission');
+    assert.equal(interVoices1.length, 1);
+    assert.ok(
+      interVoices1[0].text === 'Nghỉ giải lao chuẩn bị trận 2!' ||
+      interVoices1[0].text === 'Bấm theo dõi kênh nhé cả nhà!'
+    );
+
+    // Halfway through 30s intermission (after 16s), should speak the 2nd distinct preset line
+    advance(16_000);
+    const interVoices2 = voices.filter(v => v.category === 'intermission');
+    assert.equal(interVoices2.length, 2);
+    assert.notEqual(interVoices2[0].text, interVoices2[1].text);
+  } finally {
+    cleanup();
+  }
+});
+
+test('hallOfFame tracks cumulative match wins for real Top 1 players and ignores bots', () => {
+  const { engine, advance, cleanup } = createFixture({
+    questionsPerMatch: 1,
+    questionDurationSec: 10,
+    revealDurationSec: 2,
+    leaderboardDurationSec: 2,
+    podiumDurationSec: 3,
+    intermissionDurationSec: 5,
+    botsEnabled: false
+  });
+  try {
+    engine.start();
+
+    // Match 1: real player u1 answers correctly and wins
+    let correctLetter = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    engine.handleComment({ userId: 'u1', nickname: 'Alice', comment: correctLetter });
+    engine.handleComment({ userId: 'bot-1', nickname: 'Bot1', comment: correctLetter });
+    advance(10_000); // REVEAL
+    advance(2_000);  // PODIUM
+
+    assert.equal(engine.phase, 'PODIUM');
+    const statePodium1 = engine.getPublicState();
+    assert.equal(statePodium1.podium[0].userId, 'u1');
+    assert.equal(statePodium1.podium[0].wins, 1);
+    assert.equal(statePodium1.hallOfFame.length, 1);
+    assert.deepEqual(
+      { userId: statePodium1.hallOfFame[0].userId, wins: statePodium1.hallOfFame[0].wins },
+      { userId: 'u1', wins: 1 }
+    );
+
+    // Enter INTERMISSION -> hallOfFame remains available
+    advance(3_000);
+    assert.equal(engine.phase, 'INTERMISSION');
+    assert.equal(engine.getPublicState().hallOfFame[0].wins, 1);
+
+    // Match 2: bot-2 wins (u1 doesn't play) -> bot must NOT be recorded in hallOfFame
+    advance(5_000);
+    correctLetter = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    engine.handleComment({ userId: 'bot-2', nickname: 'Bot2', comment: correctLetter });
+    advance(10_000); // REVEAL
+    advance(2_000);  // PODIUM
+    assert.equal(engine.getPublicState().hallOfFame.length, 1);
+
+    // Match 3: u1 wins again -> wins becomes 2
+    advance(3_000); // INTERMISSION
+    advance(5_000); // Q1 Match 3
+    correctLetter = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    engine.handleComment({ userId: 'u1', nickname: 'Alice', comment: correctLetter });
+    advance(10_000); // REVEAL
+    advance(2_000);  // PODIUM
+    const statePodium3 = engine.getPublicState();
+    assert.equal(statePodium3.podium[0].wins, 2);
+    assert.equal(statePodium3.hallOfFame[0].wins, 2);
+  } finally {
+    cleanup();
+  }
+});

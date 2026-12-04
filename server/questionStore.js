@@ -243,31 +243,85 @@ export class QuestionStore {
     return { added: valid.length, skipped: errors.length, errors };
   }
 
-  nextQuestion(enabledCategories = []) {
+  /** Chủ đề đang có câu hỏi, theo bộ lọc chủ đề được bật (rỗng = tất cả) */
+  availableCategories(enabledCategories = []) {
+    const all = this.getCategories();
+    if (!Array.isArray(enabledCategories) || enabledCategories.length === 0) return all;
+    const filtered = all.filter(c => enabledCategories.includes(c));
+    return filtered.length > 0 ? filtered : all;
+  }
+
+  nextQuestion(enabledCategories = [], preferredCategory = null, excludeIds = null) {
     if (this.questions.length === 0) return null;
 
     const filter = Array.isArray(enabledCategories) && enabledCategories.length > 0
       ? [...enabledCategories].sort()
       : [];
     const key = filter.join('|');
+    const excluded = excludeIds instanceof Set && excludeIds.size > 0 ? excludeIds : null;
 
-    if (this._deckKey !== key || this._deck.length === 0) {
+    const getPool = () => {
       let pool = filter.length > 0
         ? this.questions.filter(q => filter.includes(q.category))
         : this.questions;
-      if (pool.length === 0) {
-        pool = this.questions;
-      }
+      if (pool.length === 0) pool = this.questions;
+      return pool;
+    };
+
+    const refill = () => {
+      const pool = getPool();
       this._deck = shuffleArray(pool.map(q => q.id));
       this._deckKey = key;
+    };
+
+    if (this._deckKey !== key || this._deck.length === 0) refill();
+
+    const byId = new Map(this.questions.map(q => [q.id, q]));
+    const isAllowed = (id, respectExclude) => {
+      if (!byId.has(id)) return false;
+      if (respectExclude && excluded && excluded.has(id)) return false;
+      return true;
+    };
+
+    const drawFromDeck = (cat, respectExclude) => {
+      const pos = this._deck.findIndex(id =>
+        isAllowed(id, respectExclude) && (!cat || byId.get(id).category === cat)
+      );
+      if (pos === -1) return null;
+      const [id] = this._deck.splice(pos, 1);
+      return structuredClone(byId.get(id));
+    };
+
+    // 1. Ưu tiên câu đúng chủ đề được quay VÀ chưa xuất hiện trong trận hiện tại
+    if (preferredCategory) {
+      let picked = drawFromDeck(preferredCategory, true);
+      if (!picked) {
+        // Thử nạp thêm các câu chưa dùng của chủ đề đó (nếu bộ bài đã rút hết chủ đề này từ trận trước)
+        const unusedInCat = getPool().filter(q => q.category === preferredCategory && (!excluded || !excluded.has(q.id)));
+        if (unusedInCat.length > 0) {
+          const inDeck = new Set(this._deck);
+          const missing = shuffleArray(unusedInCat.map(q => q.id).filter(id => !inDeck.has(id)));
+          if (missing.length > 0) this._deck.push(...missing);
+          picked = drawFromDeck(preferredCategory, true);
+        }
+      }
+      if (picked) return picked;
     }
 
-    const nextId = this._deck.shift();
-    const found = this.questions.find(q => q.id === nextId);
-    if (!found) {
-      this._resetDeck();
-      return structuredClone(this.questions[0]);
+    // 2. Lấy bất kỳ câu nào chưa xuất hiện trong trận hiện tại
+    let picked = drawFromDeck(null, true);
+    if (!picked) {
+      const unusedAny = getPool().filter(q => !excluded || !excluded.has(q.id));
+      if (unusedAny.length > 0) {
+        this._deck = shuffleArray(unusedAny.map(q => q.id));
+        this._deckKey = key;
+        picked = drawFromDeck(null, true);
+      }
     }
-    return structuredClone(found);
+    if (picked) return picked;
+
+    // 3. Chỉ khi cả kho câu hỏi có tổng số câu ít hơn số câu/trận mới buộc phải xào lại toàn bộ
+    refill();
+    return drawFromDeck(preferredCategory, false) || drawFromDeck(null, false) || structuredClone(this.questions[0]);
   }
 }

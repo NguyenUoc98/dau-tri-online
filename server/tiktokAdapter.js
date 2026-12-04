@@ -4,7 +4,7 @@ import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-co
 function extractUser(data = {}) {
   const u = data.user || data;
   const userId = String(
-    u.id || u.userId || u.uniqueId || u.displayId ||
+    u.id || u.idStr || u.userId || u.uniqueId || u.displayId ||
     data.userId || data.uniqueId || 'anon'
   );
   const nickname = String(
@@ -14,7 +14,11 @@ function extractUser(data = {}) {
     data.profilePictureUrl ||
     u.profilePictureUrl ||
     u.profilePicture?.url?.[0] ||
+    u.avatarLarge?.urlList?.[0] ||
+    u.avatarMedium?.urlList?.[0] ||
     u.avatarThumb?.urlList?.[0] ||
+    u.avatarLarge?.url?.[0] ||
+    u.avatarMedium?.url?.[0] ||
     u.avatarThumb?.url?.[0] ||
     ''
   );
@@ -25,7 +29,7 @@ export class TikTokAdapter extends EventEmitter {
   constructor(options = {}) {
     super();
     this.connectionFactory = options.connectionFactory || ((username) => new TikTokLiveConnection(username, {
-      processInitialData: false,
+      processInitialData: true,
       enableExtendedGiftInfo: false
     }));
     this.connection = null;
@@ -202,16 +206,36 @@ export class TikTokAdapter extends EventEmitter {
       if (isStale()) return;
       try {
         const user = extractUser(data);
+        const memberCount = Number(data?.memberCount);
+        if (Number.isFinite(memberCount) && memberCount > this.viewerCount) {
+          this.viewerCount = memberCount;
+          this._emitStatus();
+        }
         this.emit('member', user);
       } catch {
         // Ignore malformed member event
       }
     });
 
+    const followEvent = WebcastEvent?.FOLLOW || 'follow';
+    const shareEvent = WebcastEvent?.SHARE || 'share';
+    conn.on(followEvent, (data) => {
+      if (isStale()) return;
+      try {
+        this.emit('member', extractUser(data));
+      } catch {}
+    });
+    conn.on(shareEvent, (data) => {
+      if (isStale()) return;
+      try {
+        this.emit('member', extractUser(data));
+      } catch {}
+    });
+
     conn.on(roomUserEvent, (data) => {
       if (isStale()) return;
       try {
-        const count = Number(data?.total ?? data?.viewerCount);
+        const count = Number(data?.total ?? data?.viewerCount ?? data?.totalUser);
         if (Number.isFinite(count) && count >= 0) {
           this.viewerCount = count;
           this._emitStatus();
