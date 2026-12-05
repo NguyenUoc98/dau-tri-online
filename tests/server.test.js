@@ -293,3 +293,95 @@ test('DELETE /api/questions/:id permanently removes active question without inte
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('PUT /api/settings blocks gameMode switch mid-match with 409 and allows it in LOBBY', async () => {
+  const dataDir = createTempDataDir();
+  const appServer = createAppServer({ port: 0, dataDir });
+  const port = await appServer.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // Allowed in LOBBY
+    const okRes = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'word_scramble' })
+    });
+    assert.equal(okRes.status, 200);
+    assert.equal((await okRes.json()).gameMode, 'word_scramble');
+
+    // Switch back to quiz and start match into QUESTION
+    await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'quiz' })
+    });
+    await fetch(`${baseUrl}/api/game/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'skip' })
+    });
+
+    // Mid-match switch must be rejected with 409
+    const blockedRes = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'hidden_word' })
+    });
+    assert.equal(blockedRes.status, 409);
+    const st = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(st.settings.gameMode, 'quiz');
+  } finally {
+    await appServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('POST /api/questions/seed imports starter packs idempotently and word-mode simulation works', async () => {
+  const dataDir = createTempDataDir();
+  const appServer = createAppServer({ port: 0, dataDir });
+  const port = await appServer.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const seed1 = await (await fetch(`${baseUrl}/api/questions/seed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'hidden_word' })
+    })).json();
+    assert.ok(seed1.added >= 10);
+    assert.equal(seed1.totalForMode, seed1.added);
+
+    // Calling twice must not duplicate
+    const seed2 = await (await fetch(`${baseUrl}/api/questions/seed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'hidden_word' })
+    })).json();
+    assert.equal(seed2.added, 0);
+    assert.equal(seed2.totalForMode, seed1.totalForMode);
+
+    // Switch to hidden_word, enter QUESTION, simulate comment & gift
+    await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'hidden_word', spinDurationSec: 0 })
+    });
+    const skipRes = await (await fetch(`${baseUrl}/api/game/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'skip' })
+    })).json();
+    assert.equal(skipRes.game.phase, 'QUESTION');
+    assert.equal(skipRes.game.gameMode, 'hidden_word');
+    assert.equal('answer' in skipRes.game.question, false);
+
+    const simRes = await fetch(`${baseUrl}/api/simulate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'comment', payload: { nickname: 'Tester', comment: 'phở bò' } })
+    });
+    assert.equal(simRes.status, 200);
+  } finally {
+    await appServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

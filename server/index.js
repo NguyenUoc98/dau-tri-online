@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
-import { SettingsStore } from './settingsStore.js';
+import { SettingsStore, GAME_MODES } from './settingsStore.js';
 import { QuestionStore } from './questionStore.js';
+import { getStarterQuestions } from './starterQuestions.js';
 import { GameEngine, OPTION_LETTERS, isBotId } from './gameEngine.js';
 import { TikTokAdapter } from './tiktokAdapter.js';
 import { TtsService } from './ttsService.js';
@@ -223,6 +224,7 @@ export function createAppServer(options = {}) {
   engine.on('tick', (tick) => broadcast('tick', tick));
   engine.on('answer_feed', (feed) => broadcast('answer_feed', feed));
   engine.on('like_progress', (lp) => broadcast('like_progress', lp));
+  engine.on('mode_progress', (mp) => broadcast('mode_progress', mp));
   engine.on('gift_event', (ge) => broadcast('gift_event', ge));
   engine.on('voice_announce', (va) => broadcast('voice_announce', va));
 
@@ -387,11 +389,26 @@ export function createAppServer(options = {}) {
             const giftStart = 1 - 0.07 * scale.ratio;
 
             if (roll < answerThreshold && botAnswersSoFar < scale.maxBotAnswers) {
+              const mode = engine.currentQuestion.type || settingsStore.get().gameMode || 'quiz';
               const isSmart = Math.random() < 0.5;
-              const optIdx = isSmart
-                ? engine.currentQuestion.correctIndex
-                : Math.floor(Math.random() * 4);
-              engine.handleComment({ ...botUser, comment: OPTION_LETTERS[optIdx] });
+              if (mode === 'quiz') {
+                const optIdx = isSmart
+                  ? engine.currentQuestion.correctIndex
+                  : Math.floor(Math.random() * 4);
+                engine.handleComment({ ...botUser, comment: OPTION_LETTERS[optIdx] });
+              } else if (mode === 'vi_to_en') {
+                const list = engine.currentQuestion.acceptedAnswers || [];
+                const guess = isSmart && list.length > 0
+                  ? list[Math.floor(Math.random() * list.length)]
+                  : ['hello', 'water', 'smile', 'friend', 'happy'][Math.floor(Math.random() * 5)];
+                engine.handleComment({ ...botUser, comment: guess });
+              } else {
+                const ans = engine.currentQuestion.answer || '';
+                const guess = isSmart
+                  ? ans
+                  : ['không biết', 'đoán đại', 'bí mật', 'chịu thua'][Math.floor(Math.random() * 4)];
+                engine.handleComment({ ...botUser, comment: guess });
+              }
             } else if (roll >= answerThreshold && roll < likeThreshold) {
               // Bot chỉ thả nhẹ 1–3 tim và dừng ở 65% mốc 50/50 để không tự kích hoạt thay người thật
               const likeTarget = settingsStore.get().likeTarget || 300;
@@ -433,13 +450,29 @@ export function createAppServer(options = {}) {
   });
 
   // REST API
+  function buildModeMetadata() {
+    const all = questionStore.getAll();
+    const categoriesByMode = {};
+    const questionCountsByMode = {};
+    for (const mode of GAME_MODES) {
+      categoriesByMode[mode] = questionStore.getCategories(mode);
+      questionCountsByMode[mode] = all.filter((q) => (q.type || 'quiz') === mode).length;
+    }
+    return { categoriesByMode, questionCountsByMode, totalCount: all.length };
+  }
+
   app.get('/api/state', (_req, res) => {
+    const currentSettings = settingsStore.get();
+    const currentMode = currentSettings.gameMode || 'quiz';
+    const meta = buildModeMetadata();
     res.json({
       game: engine.getPublicState(),
       tiktok: tiktok.getStatus(),
-      settings: settingsStore.get(),
-      categories: questionStore.getCategories(),
-      questionCount: questionStore.getAll().length,
+      settings: currentSettings,
+      categories: meta.categoriesByMode[currentMode] || [],
+      categoriesByMode: meta.categoriesByMode,
+      questionCountsByMode: meta.questionCountsByMode,
+      questionCount: meta.totalCount,
       botCrowdEnabled,
       botCrowdGifts,
       botStatus: getBotStatus(),
@@ -484,16 +517,40 @@ export function createAppServer(options = {}) {
   });
 
   app.put('/api/settings', (req, res) => {
-    const updated = settingsStore.update(req.body || {});
+    const prevSettings = settingsStore.get();
+    const prevMode = prevSettings.gameMode || 'quiz';
+    const body = req.body || {};
+    const requestedMode = body.gameMode;
+    if (requestedMode !== undefined && requestedMode !== prevMode) {
+      if (!GAME_MODES.includes(requestedMode)) {
+        return res.status(400).json({ error: `Chế độ chơi không hợp lệ: ${requestedMode}` });
+      }
+      if (engine.running && !['IDLE', 'LOBBY'].includes(engine.phase)) {
+        return res.status(409).json({
+          error: 'Không thể đổi chế độ chơi khi trận đấu đang diễn ra. Hãy Reset trận hoặc quay về Sảnh chờ trước.'
+        });
+      }
+    }
+
+    const updated = settingsStore.update(body);
+    if (updated.gameMode !== prevMode) {
+      engine.clearPendingModePerks();
+      engine.tryResumeFromIdle();
+      pushLog('system', `Đã chuyển chế độ chơi sang: ${updated.gameMode}`);
+    }
     broadcast('state', engine.getPublicState());
     syncBotScaling(true);
     res.json(updated);
   });
 
   app.get('/api/questions', (_req, res) => {
+    const currentMode = settingsStore.get().gameMode || 'quiz';
+    const meta = buildModeMetadata();
     res.json({
       questions: questionStore.getAll(),
-      categories: questionStore.getCategories()
+      categories: meta.categoriesByMode[currentMode] || [],
+      categoriesByMode: meta.categoriesByMode,
+      questionCountsByMode: meta.questionCountsByMode
     });
   });
 
@@ -538,6 +595,37 @@ export function createAppServer(options = {}) {
     } catch (err) {
       res.status(400).json({ error: err.message || 'Lỗi nhập dữ liệu câu hỏi' });
     }
+  });
+
+  app.post('/api/questions/seed', (req, res) => {
+    const requestedMode = req.body?.gameMode;
+    const modesToSeed = requestedMode
+      ? (GAME_MODES.includes(requestedMode) ? [requestedMode] : null)
+      : ['word_scramble', 'vi_to_en', 'hidden_word'];
+    if (!modesToSeed) {
+      return res.status(400).json({ error: `Chế độ chơi không hợp lệ: ${requestedMode}` });
+    }
+
+    const existingIds = new Set(questionStore.getAll().map((q) => q.id));
+    let totalAdded = 0;
+    let totalSkipped = 0;
+    for (const mode of modesToSeed) {
+      const starters = getStarterQuestions(mode);
+      const toAdd = starters.filter((q) => !existingIds.has(q.id));
+      const result = toAdd.length > 0 ? questionStore.importJson(toAdd) : { added: 0, skipped: 0 };
+      totalAdded += result.added;
+      totalSkipped += (starters.length - toAdd.length) + result.skipped;
+      for (const q of toAdd) existingIds.add(q.id);
+    }
+
+    if (totalAdded > 0) {
+      engine.tryResumeFromIdle();
+      broadcast('state', engine.getPublicState());
+      pushLog('system', `Đã nạp ${totalAdded} câu hỏi mẫu (${modesToSeed.join(', ')})`);
+    }
+    const targetMode = requestedMode || settingsStore.get().gameMode || 'quiz';
+    const totalForMode = questionStore.getAll().filter((q) => (q.type || 'quiz') === targetMode).length;
+    res.json({ ok: true, added: totalAdded, skipped: totalSkipped, totalForMode });
   });
 
   app.post('/api/simulate', (req, res) => {
