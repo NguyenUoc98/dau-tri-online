@@ -34,6 +34,7 @@ export default function AdminPage() {
   const [simName, setSimName] = useState('');
   const [voiceTestText, setVoiceTestText] = useState('^Xin chào các bạn đang xem livestream! | Bình luận A, B, C hoặc D để giành top 1 ngay nào!');
   const [searchQ, setSearchQ] = useState('');
+  const [deletedLiveIds, setDeletedLiveIds] = useState(() => new Set());
   const [toast, setToast] = useState(null);
 
   // Add/Edit Question state
@@ -181,11 +182,16 @@ export default function AdminPage() {
     }
   };
 
-  const handleDeleteQuestion = async (id) => {
+  const handleDeleteQuestion = async (id, { fromLive = false } = {}) => {
     try {
       await api(`/api/questions/${encodeURIComponent(id)}`, { method: 'DELETE' });
       setQuestions(prev => prev.filter(q => q.id !== id));
-      notify('Đã xóa câu hỏi');
+      setDeletedLiveIds(prev => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+      notify(fromLive ? 'Đã xóa vĩnh viễn khỏi kho — màn Play vẫn chạy hết lượt câu này' : 'Đã xóa câu hỏi');
     } catch (err) {
       notify(err.message, true);
     }
@@ -338,6 +344,46 @@ export default function AdminPage() {
                 <RotateCcw className="w-3.5 h-3.5" /> Reset trận mới
               </button>
             </div>
+
+            {game?.question && (() => {
+              const liveQ = game.question;
+              const liveFullQ = questions.find(q => q.id === liveQ.id);
+              const liveCorrectIdx = liveFullQ?.correctIndex ?? liveQ.correctIndex;
+              const isDeletedLive = deletedLiveIds.has(liveQ.id) || (questions.length > 0 && !liveFullQ);
+              return (
+                <div className="mt-4 bg-[#101423] border border-amber-500/40 rounded-xl p-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Đang phát live ({game.phase})</span>
+                        <span className="text-violet-400">{liveQ.category} • {liveQ.id}</span>
+                      </div>
+                      <div className="text-sm font-bold text-white mt-1.5">{liveQ.question}</div>
+                      <div className="text-xs text-slate-300 mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1">
+                        {liveQ.options?.map((opt, idx) => (
+                          <span key={idx} className={idx === liveCorrectIdx ? 'text-emerald-400 font-bold' : ''}>
+                            {LETTERS[idx]}. {opt}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    {isDeletedLive ? (
+                      <span className="shrink-0 px-3 py-1.5 rounded-lg bg-slate-800 text-amber-300 text-[11px] font-bold">
+                        Đã xóa khỏi kho (đang chạy hết lượt)
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => handleDeleteQuestion(liveQ.id, { fromLive: true })}
+                        className="shrink-0 inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer"
+                        title="Xóa vĩnh viễn khỏi kho câu hỏi (màn Play vẫn chạy hết lượt câu này)"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Xóa vĩnh viễn
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* 3. Simulator & Bot Crowd */}
@@ -625,41 +671,58 @@ export default function AdminPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs pt-1">
                   <label className="flex flex-col gap-1 text-slate-400 font-semibold sm:col-span-2">
-                    Giọng MC chính
+                    Giọng MC chính (CIT Voice Studio)
                     <select
-                      value={settings.audio.ttsVoice}
+                      value={settings.audio.ttsVoice || 'Mỹ Duyên'}
                       onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsVoice: e.target.value } })}
                       className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
                     >
-                      <option value="vi-VN-HoaiMyNeural">Nữ — Hoài My (Neural 96kbps)</option>
-                      <option value="vi-VN-NamMinhNeural">Nam — Nam Minh (Neural 96kbps)</option>
+                      <option value="Mỹ Duyên">Nữ — Mỹ Duyên (Miền Nam · Đọc truyện)</option>
+                      <option value="Hải Đăng">Nam — Hải Đăng (Miền Bắc · Tự nhiên)</option>
+                      <option value="Ngọc Huyền">Nữ — Ngọc Huyền (Miền Bắc · Tự nhiên)</option>
+                      <option value="Thục Đoan">Nữ — Thục Đoan (Miền Nam · Kể chuyện)</option>
+                      <option value="Minh Triết">Nam — Minh Triết (Miền Nam · Tin tức)</option>
+                      <option value="Đức Trí">Nam — Đức Trí (Miền Nam · Đọc truyện)</option>
+                      <option value="Trúc Ly">Nữ — Trúc Ly (Miền Bắc · Tự nhiên)</option>
+                      <option value="Mai Anh">Nữ — Mai Anh (Miền Bắc · Tin tức)</option>
                     </select>
                   </label>
                   <label className="flex flex-col gap-1 text-slate-400 font-semibold">
-                    Tốc độ đọc ({settings.audio.ttsRate}x)
+                    Tốc độ đọc ({settings.audio.ttsRate ?? 1.3}x)
                     <input
                       type="range"
-                      min="0.8"
-                      max="1.35"
+                      min="0.75"
+                      max="1.5"
                       step="0.05"
-                      value={settings.audio.ttsRate ?? 1.05}
+                      value={settings.audio.ttsRate ?? 1.3}
                       onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsRate: Number(e.target.value) } })}
                       className="mt-1.5"
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-slate-400 font-semibold">
-                    Cao độ giọng
-                    <select
-                      value={settings.audio.ttsPitch || '-4%'}
-                      onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsPitch: e.target.value } })}
-                      className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
-                    >
-                      <option value="-6%">Trầm ấm (-6%)</option>
-                      <option value="-4%">Tự nhiên (-4% — Khuyên dùng)</option>
-                      <option value="+0%">Gốc (0%)</option>
-                      <option value="+4%">Tươi sáng (+4%)</option>
-                    </select>
+                    Temperature ({settings.audio.ttsTemperature ?? 1.0})
+                    <input
+                      type="range"
+                      min="0.1"
+                      max="1.5"
+                      step="0.05"
+                      value={settings.audio.ttsTemperature ?? 1.0}
+                      onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsTemperature: Number(e.target.value) } })}
+                      className="mt-1.5"
+                    />
                   </label>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] text-slate-400">
+                    Bấm lưu để áp dụng ngay giọng đọc, tốc độ &amp; âm lượng sang màn Play.
+                  </span>
+                  <button
+                    onClick={handleSaveSettings}
+                    className="inline-flex items-center gap-1.5 bg-violet-600 hover:bg-violet-500 px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer shrink-0"
+                  >
+                    <Save className="w-3.5 h-3.5" /> Lưu giọng đọc &amp; âm thanh
+                  </button>
                 </div>
 
                 {/* Câu MC cài sẵn: chờ trận mới & nói ngẫu nhiên trong trận */}

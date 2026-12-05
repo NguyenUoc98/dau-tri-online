@@ -43,8 +43,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     ttsEnabled: true,
     ttsLevel: 'normal',
     ttsVolume: 0.95,
-    ttsVoice: 'vi-VN-HoaiMyNeural',
-    ttsRate: 1.05,
+    ttsVoice: 'Mỹ Duyên',
+    ttsRate: 1.3,
+    ttsTemperature: 1.0,
     ttsPitch: '-4%',
     joinCooldownSec: 8,
     intermissionLines: [...DEFAULT_INTERMISSION_LINES],
@@ -100,7 +101,8 @@ function normalizeSettings(raw = {}) {
       ttsVoice: typeof audioRaw.ttsVoice === 'string' && audioRaw.ttsVoice.trim()
         ? audioRaw.ttsVoice.trim()
         : DEFAULT_SETTINGS.audio.ttsVoice,
-      ttsRate: clampNumber(audioRaw.ttsRate, 0.75, 1.4, DEFAULT_SETTINGS.audio.ttsRate),
+      ttsRate: clampNumber(audioRaw.ttsRate, 0.75, 1.5, DEFAULT_SETTINGS.audio.ttsRate),
+      ttsTemperature: clampNumber(audioRaw.ttsTemperature, 0.1, 1.5, DEFAULT_SETTINGS.audio.ttsTemperature),
       ttsPitch: typeof audioRaw.ttsPitch === 'string' && /^[+-]?\d{1,2}%$/.test(audioRaw.ttsPitch.trim())
         ? audioRaw.ttsPitch.trim()
         : DEFAULT_SETTINGS.audio.ttsPitch,

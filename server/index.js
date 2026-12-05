@@ -589,14 +589,17 @@ export function createAppServer(options = {}) {
   app.get('/api/tts', async (req, res) => {
     const text = String(req.query.text || '').trim();
     const audioCfg = settingsStore.get().audio || {};
-    const voice = String(req.query.voice || audioCfg.ttsVoice || 'vi-VN-HoaiMyNeural');
-    const rate = req.query.rate !== undefined ? Number(req.query.rate) : (audioCfg.ttsRate ?? 1.05);
-    const pitch = String(req.query.pitch || audioCfg.ttsPitch || '-4%');
+    const voice = String(req.query.voice || audioCfg.ttsVoice || 'Mỹ Duyên');
+    const rate = req.query.rate !== undefined ? Number(req.query.rate) : (audioCfg.ttsRate ?? 1.3);
+    const temperature = req.query.temperature !== undefined
+      ? Number(req.query.temperature)
+      : (audioCfg.ttsTemperature ?? 1.0);
     const hype = req.query.hype === '1' || req.query.hype === 'true';
     if (!text) return res.status(204).end();
-    const buffer = await ttsService.synthesize(text, voice, { rate, pitch, hype });
+    const buffer = await ttsService.synthesize(text, voice, { rate, temperature, hype });
     if (!buffer) return res.status(204).end();
-    res.setHeader('Content-Type', 'audio/mpeg');
+    const isWav = buffer.length >= 4 && buffer.subarray(0, 4).toString('ascii') === 'RIFF';
+    res.setHeader('Content-Type', isWav ? 'audio/wav' : 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(buffer);
   });

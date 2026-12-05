@@ -86,6 +86,8 @@ export class GameEngine extends EventEmitter {
     this._announcedUserIds = new Set();
     this._giftThanker = new GiftThanker(30_000, 10);
     this._lastLeaderId = null;
+    this._prevRanks = new Map();
+    this._prevTop3 = [];
     this._questionsUntilRandomLine = null;
     this._intermissionMidSpoken = false;
   }
@@ -640,19 +642,50 @@ export class GameEngine extends EventEmitter {
     this.phaseStartedAt = this._now();
     this.phaseEndsAt = this.phaseStartedAt + settings.leaderboardDurationSec * 1000;
 
-    const top = this.getLeaderboard(5);
+    const allRanked = this.getLeaderboard(Math.max(5, this.players.size));
+    const top = allRanked.slice(0, 5);
     if (top.length > 0 && top[0].score > 0) {
+      const top3Raw = top.slice(0, 3).filter(p => p.score > 0);
       const leaderChanged = top[0].userId !== this._lastLeaderId;
+      const top3Changed = top3Raw.some((p, idx) => this._prevTop3[idx]?.userId !== p.userId);
       this._lastLeaderId = top[0].userId;
+
       const level = this._ttsLevel();
-      const shouldSpeak = level === 'normal' || (level === 'low' && (leaderChanged || this.questionNumber % 3 === 0));
+      const shouldSpeak = level === 'normal' || (level === 'low' && (leaderChanged || top3Changed || this.questionNumber % 3 === 0));
       if (shouldSpeak) {
+        const totalPrev = this._prevRanks.size;
+        const top3 = top3Raw.map((p, idx) => {
+          const newRank = idx + 1;
+          const prevRank = this._prevRanks.get(p.userId) ?? null;
+          const prevSlot = this._prevTop3[idx];
+          const overtakenName = prevSlot && prevSlot.userId !== p.userId ? prevSlot.name : null;
+          const movedUp = prevRank !== null ? prevRank > newRank : (this._prevTop3.length > 0 && Boolean(overtakenName));
+          const jump = prevRank !== null
+            ? Math.max(0, prevRank - newRank)
+            : (totalPrev >= newRank + 2 ? (totalPrev + 1) - newRank : 0);
+          return {
+            name: speakableName(p.nickname),
+            score: p.score,
+            multiplier: this.currentQuestionMultipliers.get(p.userId) || 1,
+            jump,
+            movedUp,
+            overtakenName
+          };
+        });
         this._emitVoice(
-          buildLeaderboardLine(speakableName(top[0].nickname), top[0].score),
+          buildLeaderboardLine(top3),
           'high',
           'leaderboard'
         );
       }
+
+      this._prevRanks = new Map(
+        allRanked.filter(p => p.score > 0).map(p => [p.userId, p.rank])
+      );
+      this._prevTop3 = top3Raw.map(p => ({
+        userId: p.userId,
+        name: speakableName(p.nickname)
+      }));
     }
     this.emit('state', this.getPublicState());
   }
@@ -663,6 +696,8 @@ export class GameEngine extends EventEmitter {
     this.phaseStartedAt = this._now();
     this.phaseEndsAt = this.phaseStartedAt + settings.podiumDurationSec * 1000;
     this._lastLeaderId = null;
+    this._prevRanks.clear();
+    this._prevTop3 = [];
 
     const topPlayers = this.getLeaderboard(3);
     const champion = topPlayers[0];
@@ -908,12 +943,12 @@ export class GameEngine extends EventEmitter {
 
     const safeQuestion = this.currentQuestion
       ? {
-          id: this.currentQuestion.id,
-          category: this.currentQuestion.category,
-          question: this.currentQuestion.question,
-          options: this.currentQuestion.options,
-          ...(this.phase === 'REVEAL' ? { correctIndex: this.currentQuestion.correctIndex } : {})
-        }
+        id: this.currentQuestion.id,
+        category: this.currentQuestion.category,
+        question: this.currentQuestion.question,
+        options: this.currentQuestion.options,
+        ...(this.phase === 'REVEAL' ? { correctIndex: this.currentQuestion.correctIndex } : {})
+      }
       : null;
 
     // TikTok không báo từng người rời live → khi đang live, giới hạn người thật theo số mắt xem hiện tại,
@@ -933,14 +968,14 @@ export class GameEngine extends EventEmitter {
     }
     const lobbyState = this.phase === 'LOBBY'
       ? {
-          players: this._lobbyPlayerCount(),
-          viewers: this.lobby.viewers,
-          live: this.lobby.live,
-          joined: stillHere.length,
-          target: settings.lobbyMinPlayers ?? 0,
-          counting: this.lobby.counting,
-          recent: stillHere.slice(0, 16)
-        }
+        players: this._lobbyPlayerCount(),
+        viewers: this.lobby.viewers,
+        live: this.lobby.live,
+        joined: stillHere.length,
+        target: settings.lobbyMinPlayers ?? 0,
+        counting: this.lobby.counting,
+        recent: stillHere.slice(0, 16)
+      }
       : null;
 
     return {

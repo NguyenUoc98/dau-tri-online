@@ -80,8 +80,9 @@ export class AudioEngine {
       ttsEnabled: true,
       ttsLevel: 'normal',
       ttsVolume: 0.95,
-      ttsVoice: 'vi-VN-HoaiMyNeural',
-      ttsRate: 1.05,
+      ttsVoice: 'Mỹ Duyên',
+      ttsRate: 1.3,
+      ttsTemperature: 1.0,
       ttsPitch: '-4%'
     };
 
@@ -624,13 +625,13 @@ export class AudioEngine {
 
   // --- Natural MC Voice Queue (prefetched, hype ^, M:/F:, playSafe) ---
   _parseParts(text) {
-    let voice = this.settings.ttsVoice || 'vi-VN-HoaiMyNeural';
+    let voice = this.settings.ttsVoice || 'Mỹ Duyên';
     const out = [];
     for (let raw of String(text || '').split('|')) {
       raw = raw.trim();
       const sp = /^(M|F):\s*/.exec(raw);
       if (sp) {
-        voice = sp[1] === 'M' ? 'vi-VN-NamMinhNeural' : 'vi-VN-HoaiMyNeural';
+        voice = sp[1] === 'M' ? 'Hải Đăng' : (this.settings.ttsVoice || 'Mỹ Duyên');
         raw = raw.slice(sp[0].length);
       }
       const hype = raw.startsWith('^');
@@ -644,12 +645,12 @@ export class AudioEngine {
     const params = new URLSearchParams({
       text: part.text,
       voice: part.voice,
-      rate: String(this.settings.ttsRate ?? 1.05),
-      pitch: this.settings.ttsPitch || '-4%'
+      rate: String(this.settings.ttsRate ?? 1.3),
+      temperature: String(this.settings.ttsTemperature ?? 1.0)
     });
     if (part.hype) params.set('hype', '1');
-    // v=2: bỏ qua các bản ghi âm cũ trình duyệt đã lưu (có thể là giọng Google nữ dự phòng)
-    params.set('v', '2');
+    // v=3: bỏ qua các bản ghi âm cũ trình duyệt đã lưu (chuyển sang CIT Voice Studio)
+    params.set('v', '3');
     return `/api/tts?${params.toString()}`;
   }
 
@@ -696,7 +697,6 @@ export class AudioEngine {
     if (!line) return;
 
     this._ttsSpeaking = true;
-    this._setDucking(true);
 
     // Prefetch upcoming line while speaking current one
     const upcoming = this._priorityQueue[0] ?? this._normalQueue[0];
@@ -736,6 +736,7 @@ export class AudioEngine {
         settled = true;
         clearTimeout(guard);
         if (this._currentSource === source) this._currentSource = null;
+        this._setDucking(false);
         try { source.stop(); } catch {}
         try { source.disconnect(); } catch {}
         resolve(ok);
@@ -743,6 +744,7 @@ export class AudioEngine {
       const guard = setTimeout(() => done(true), ms);
       source.onended = () => done(true);
       try {
+        this._setDucking(true);
         this._applyGains();
         source.start(0);
       } catch {
@@ -773,14 +775,20 @@ export class AudioEngine {
         }
       }
 
-      const blob = new Blob([arrayBuf], { type: 'audio/mpeg' });
+      const mime = res.headers.get('content-type') || 'audio/wav';
+      const blob = new Blob([arrayBuf], { type: mime });
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       audio.playsInline = true;
       audio.volume = Math.max(0, Math.min(1, this.settings.ttsVolume));
       this._currentAudio = audio;
-      await playSafe(audio);
-      URL.revokeObjectURL(url);
+      this._setDucking(true);
+      try {
+        await playSafe(audio);
+      } finally {
+        this._setDucking(false);
+        URL.revokeObjectURL(url);
+      }
       return true;
     } catch {
       clearTimeout(timer);
@@ -796,6 +804,7 @@ export class AudioEngine {
         if (settled) return;
         settled = true;
         clearTimeout(guard);
+        this._setDucking(false);
         resolve();
       };
       const guard = setTimeout(() => {
@@ -806,11 +815,12 @@ export class AudioEngine {
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'vi-VN';
         utter.volume = Math.max(0, Math.min(1, this.settings.ttsVolume));
-        utter.rate = this.settings.ttsRate ?? 1.05;
+        utter.rate = this.settings.ttsRate ?? 1.3;
         const viVoice = window.speechSynthesis.getVoices().find(v => v.lang?.toLowerCase().startsWith('vi'));
         if (viVoice) utter.voice = viVoice;
         utter.onend = done;
         utter.onerror = done;
+        this._setDucking(true);
         window.speechSynthesis.speak(utter);
       } catch {
         done();

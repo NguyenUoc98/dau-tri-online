@@ -27,15 +27,61 @@ export function buildRevealLine(letter, correctText) {
   return pickVariant('reveal', templates);
 }
 
-export function buildLeaderboardLine(name, score) {
-  const templates = [
-    `Tạm dẫn đầu bảng lúc này là ${name} với ${score} điểm!`,
-    `${name} đang giữ vị trí số một với ${score} điểm.`,
-    `Quá ấn tượng! ${name} đang đứng đầu bảng với ${score} điểm!`,
-    `Vị trí top một hiện thuộc về ${name}, đạt ${score} điểm.`,
-    `${name} đang bứt phá dẫn đầu với ${score} điểm!`
-  ];
-  return pickVariant('leaderboard', templates);
+function multiplierLabel(mult) {
+  if (mult === 2) return 'nhân đôi điểm';
+  if (mult === 3) return 'nhân ba điểm';
+  if (mult === 5) return 'nhân năm điểm';
+  return `nhân ${mult} điểm`;
+}
+
+export function buildLeaderboardLine(topOrName, score) {
+  const top = Array.isArray(topOrName)
+    ? topOrName
+    : [{ name: topOrName, score }];
+  if (!top.length || top[0].score <= 0) return '';
+
+  const parts = [];
+  top.slice(0, 3).forEach((p, idx) => {
+    if (!p || p.score <= 0) return;
+    const rank = idx + 1;
+    const mult = Number(p.multiplier) || 1;
+    const jump = Number(p.jump) || 0;
+    const movedUp = Boolean(p.movedUp);
+    const prevHolder = p.overtakenName;
+
+    if (mult > 1 && movedUp) {
+      parts.push(`Với trợ giúp ${multiplierLabel(mult)}, ${p.name} đã xuất sắc vươn lên vị trí top ${rank} với ${p.score} điểm!`);
+      return;
+    }
+    if (jump >= 3) {
+      if (prevHolder) {
+        parts.push(`${p.name} đã xuất sắc bứt phá tăng ${jump} bậc để chiếm lấy vị trí top ${rank} từ tay của ${prevHolder}!`);
+      } else {
+        parts.push(`${p.name} đã xuất sắc bứt phá tăng ${jump} bậc lên vị trí top ${rank} với ${p.score} điểm!`);
+      }
+      return;
+    }
+    if (prevHolder && movedUp) {
+      parts.push(`${p.name} đã bứt phá giành lấy vị trí top ${rank} của ${prevHolder}, đạt ${p.score} điểm!`);
+      return;
+    }
+
+    if (rank === 1) {
+      parts.push(pickVariant('leaderboard', [
+        `Tạm dẫn đầu bảng lúc này là ${p.name} với ${p.score} điểm!`,
+        `${p.name} đang giữ vị trí số một với ${p.score} điểm.`,
+        `Quá ấn tượng! ${p.name} đang đứng đầu bảng với ${p.score} điểm!`,
+        `Vị trí top một hiện thuộc về ${p.name}, đạt ${p.score} điểm.`,
+        `${p.name} đang bứt phá dẫn đầu với ${p.score} điểm!`
+      ]));
+    } else if (rank === 2) {
+      parts.push(`Theo sát ở hạng nhì là ${p.name} với ${p.score} điểm.`);
+    } else {
+      parts.push(`Và hạng ba là ${p.name} với ${p.score} điểm!`);
+    }
+  });
+
+  return parts.join(' | ');
 }
 
 export function buildPodiumLine(top) {

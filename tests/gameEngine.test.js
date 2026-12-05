@@ -681,3 +681,81 @@ test('hallOfFame tracks cumulative match wins for real Top 1 players and ignores
     cleanup();
   }
 });
+
+test('LEADERBOARD voice announcement reads Top 3 players when available', () => {
+  const { engine, advance, cleanup } = createFixture({
+    questionsPerMatch: 2,
+    questionDurationSec: 10,
+    revealDurationSec: 2,
+    leaderboardDurationSec: 5,
+    botsEnabled: false,
+    ttsLevel: 'normal'
+  });
+  const voices = [];
+  engine.on('voice_announce', (v) => voices.push(v));
+  try {
+    engine.start();
+    const correctLetter = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    engine.handleComment({ userId: 'u1', nickname: 'An', comment: correctLetter });
+    advance(500);
+    engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: correctLetter });
+    advance(500);
+    engine.handleComment({ userId: 'u3', nickname: 'Châu', comment: correctLetter });
+
+    advance(9_000); // REVEAL
+    advance(2_000); // LEADERBOARD
+    assert.equal(engine.phase, 'LEADERBOARD');
+    const lbVoice = voices.find(v => v.category === 'leaderboard');
+    assert.ok(lbVoice);
+    assert.ok(lbVoice.text.includes('An'));
+    assert.ok(lbVoice.text.includes('Bình'));
+    assert.ok(lbVoice.text.includes('Châu'));
+  } finally {
+    cleanup();
+  }
+});
+
+test('LEADERBOARD voice commentary calls out rank overtakes, jumps, and score multipliers', () => {
+  const { engine, advance, cleanup } = createFixture({
+    questionsPerMatch: 3,
+    questionDurationSec: 10,
+    revealDurationSec: 2,
+    leaderboardDurationSec: 4,
+    botsEnabled: false,
+    ttsLevel: 'normal'
+  });
+  const voices = [];
+  engine.on('voice_announce', (v) => voices.push(v));
+  try {
+    engine.start();
+    // Q1: Long #1, Minh #2, An #3, Phong #4 (wrong/no answer)
+    const c1 = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    engine.handleComment({ userId: 'u_long', nickname: 'Long', comment: c1 });
+    advance(1_000);
+    engine.handleComment({ userId: 'u_minh', nickname: 'Minh', comment: c1 });
+    advance(1_000);
+    engine.handleComment({ userId: 'u_an', nickname: 'An', comment: c1 });
+    advance(8_000); // REVEAL Q1
+    advance(2_000); // LEADERBOARD Q1
+    advance(4_000); // Q2
+
+    // Q2: Minh answers fast -> takes #1 from Long; Phong gets 2x gift and answers -> jumps to Top 3
+    const c2 = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    engine.handleGift({ userId: 'u_phong', nickname: 'Phong', giftName: 'Hoa hồng', diamondCount: 10 });
+    engine.handleComment({ userId: 'u_minh', nickname: 'Minh', comment: c2 });
+    advance(500);
+    engine.handleComment({ userId: 'u_phong', nickname: 'Phong', comment: c2 });
+    advance(14_500); // REVEAL Q2 (10s + 5s from medium gift)
+    advance(2_000); // LEADERBOARD Q2
+
+    const lbVoices = voices.filter(v => v.category === 'leaderboard');
+    assert.equal(lbVoices.length, 2);
+    const secondText = lbVoices[1].text;
+    assert.ok(secondText.includes('Minh'), `expected Minh in: ${secondText}`);
+    assert.ok(secondText.includes('Long'), `expected Long in: ${secondText}`);
+    assert.ok(secondText.includes('Phong'), `expected Phong in: ${secondText}`);
+    assert.ok(/nhân (đôi|ba|năm|\d+) điểm/i.test(secondText), `expected multiplier mention in: ${secondText}`);
+  } finally {
+    cleanup();
+  }
+});

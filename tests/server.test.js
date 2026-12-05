@@ -248,3 +248,48 @@ test('isAllowedHost permits localhost, private LAN IPs, and .local while rejecti
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('DELETE /api/questions/:id permanently removes active question without interrupting current Play round', async () => {
+  const dataDir = createTempDataDir();
+  const appServer = createAppServer({ port: 0, dataDir });
+  const port = await appServer.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // Skip lobby -> QUESTION
+    const skipRes = await fetch(`${baseUrl}/api/game/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'skip' })
+    });
+    const activeState = (await skipRes.json()).game;
+    assert.equal(activeState.phase, 'QUESTION');
+    const activeId = activeState.question.id;
+    assert.ok(activeId);
+
+    // Permanently delete the currently playing question
+    const delRes = await fetch(`${baseUrl}/api/questions/${encodeURIComponent(activeId)}`, { method: 'DELETE' });
+    assert.equal(delRes.status, 200);
+
+    // Store no longer has the deleted question
+    const qRes = await fetch(`${baseUrl}/api/questions`);
+    const qData = await qRes.json();
+    assert.equal(qData.questions.some(q => q.id === activeId), false);
+
+    // Play screen still keeps the current question through its turn and transitions to REVEAL normally
+    const stillPlaying = (await (await fetch(`${baseUrl}/api/state`)).json()).game;
+    assert.equal(stillPlaying.phase, 'QUESTION');
+    assert.equal(stillPlaying.question?.id, activeId);
+
+    const revealRes = await fetch(`${baseUrl}/api/game/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'skip' })
+    });
+    const revealState = (await revealRes.json()).game;
+    assert.equal(revealState.phase, 'REVEAL');
+    assert.equal(revealState.question?.id, activeId);
+  } finally {
+    await appServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

@@ -37,8 +37,16 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
     } catch {
       return undefined; // Không có WebGL: giữ nền màu sáng bằng CSS
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.setSize(STAGE_W, STAGE_H, false);
+    const syncPixelRatio = () => {
+      const vw = window.visualViewport?.width || window.innerWidth || STAGE_W;
+      const vh = window.visualViewport?.height || window.innerHeight || STAGE_H;
+      const fitScale = Math.min(vw / STAGE_W, vh / STAGE_H);
+      const ratio = Math.min(1.5, Math.max(window.devicePixelRatio || 1, Math.min(2160 / STAGE_H, fitScale)));
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(STAGE_W, STAGE_H, false);
+    };
+    syncPixelRatio();
+    window.addEventListener('resize', syncPixelRatio);
     renderer.setClearColor(0xeef2f9, 1);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -512,6 +520,7 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
     raf = requestAnimationFrame(loop);
 
     return () => {
+      window.removeEventListener('resize', syncPixelRatio);
       cancelAnimationFrame(raf);
       disposables.forEach((d) => d.dispose?.());
       renderer.dispose();
