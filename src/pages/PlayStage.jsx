@@ -1,27 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence, animate } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
-  Check, Circle, Crown, Diamond, Flame, Gift, Heart, MessageCircle, Pause, Shield,
-  Square, Triangle, Trophy, Users, Volume2, Zap
+  Crown, Flame, Gift, Heart, MessageCircle, Pause, Shield,
+  Trophy, Users, Volume2
 } from 'lucide-react';
 import { StageFrame, STAGE_W, STAGE_H } from '../components/StageFrame.jsx';
 import { ArenaBackground } from '../components/ArenaBackground.jsx';
 import { SpinWheel } from '../components/SpinWheel.jsx';
 import { AudioEngine } from '../lib/audioEngine.js';
+import {
+  BLUE, EASE, MUTED, NAVY, buildGiftTiers, getModeTheme, rise
+} from '../components/modes/modeTheme.js';
+import { Avatar, CountUp } from '../components/modes/SharedStageParts.jsx';
+import { QUIZ_LETTERS, QUIZ_OPTIONS, QuizQuestionView, QuizRevealView } from '../components/modes/QuizView.jsx';
+import { ScrambleQuestionView, ScrambleRevealView } from '../components/modes/ScrambleView.jsx';
+import { TranslateQuestionView, TranslateRevealView } from '../components/modes/TranslateView.jsx';
+import { HiddenWordQuestionView, HiddenWordRevealView } from '../components/modes/HiddenWordView.jsx';
 
-const LETTERS = ['A', 'B', 'C', 'D'];
-const OPTIONS = [
-  { light: '#ff8a8d', tint: '#ffd6d7', bg: '#e5484d', fg: '#ffffff', ink: '#c4202f', glow: 'rgba(229,72,77,.18)', sheen: 'rgba(229,72,77,.12)', Icon: Triangle },
-  { light: '#7aa6ff', tint: '#d3e1ff', bg: '#2f6fed', fg: '#ffffff', ink: '#1f4fc4', glow: 'rgba(47,111,237,.18)', sheen: 'rgba(47,111,237,.12)', Icon: Diamond },
-  { light: '#ffd36a', tint: '#ffe6ad', bg: '#f2a91a', fg: '#ffffff', ink: '#b77a00', glow: 'rgba(242,169,26,.2)', sheen: 'rgba(242,169,26,.16)', Icon: Circle },
-  { light: '#5fd89a', tint: '#c9eed9', bg: '#22a565', fg: '#ffffff', ink: '#15784a', glow: 'rgba(34,165,101,.18)', sheen: 'rgba(34,165,101,.12)', Icon: Square }
-];
-const NAVY = '#0f1b3d';
-const MUTED = '#5b6680';
-const BLUE = '#1f3a8a';
-const RING_R = 88;
-const RING_C = 2 * Math.PI * RING_R;
-const EASE = [0.2, 0.8, 0.2, 1];
 const PHASE_VARIANT = { LOBBY: 'question', INTERMISSION: 'question', SPIN: 'question', QUESTION: 'question', REVEAL: 'reveal', LEADERBOARD: 'leaderboard', PODIUM: 'podium' };
 const RANK_STYLE = [
   { bg: '#fff2d6', fg: '#995c00' },
@@ -29,97 +24,10 @@ const RANK_STYLE = [
   { bg: '#fbe9dc', fg: '#9a4b14' }
 ];
 
-
-function fallbackAvatar(name) {
-  const ch = (String(name || 'U').trim()[0] || 'U').toUpperCase().replace(/[<>&"']/g, 'U');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" rx="48" fill="#7c3aed"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="44" font-weight="800">${ch}</text></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
-
-function safeAvatar(url, name) {
-  const s = String(url || '').trim();
-  return /^(https?:\/\/|data:image\/)/i.test(s) ? s : fallbackAvatar(name);
-}
-
-/** Số chạy từ `from` đến `value` mỗi khi value đổi */
-function CountUp({ value, from = 0, delay = 0, duration = 1.2 }) {
-  const shownRef = useRef(from);
-  const [shown, setShown] = useState(from);
-  useEffect(() => {
-    const controls = animate(shownRef.current, value, {
-      duration,
-      delay,
-      ease: EASE,
-      onUpdate: (v) => {
-        shownRef.current = v;
-        setShown(Math.round(v));
-      }
-    });
-    return () => controls.stop();
-  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <>{Math.round(shown).toLocaleString('vi-VN')}</>;
-}
-
-function Avatar({ src, name, size, ring = '#ffffff' }) {
-  return (
-    <img
-      src={safeAvatar(src, name)}
-      alt=""
-      className="rounded-full object-cover shrink-0 shadow-[0_4px_12px_rgba(28,45,90,.18)]"
-      style={{ width: size, height: size, border: `${size >= 110 ? 5 : 3}px solid ${ring}` }}
-    />
-  );
-}
-
-/** Quà TikTok phổ biến (giá trị kim cương xấp xỉ) — chọn 1 quà đại diện cho từng mức */
-const TIKTOK_GIFTS = [
-  { name: 'Rose', emoji: '🌹', d: 1 },
-  { name: 'Finger Heart', emoji: '🫰', d: 5 },
-  { name: 'Perfume', emoji: '🧴', d: 20 },
-  { name: 'Doughnut', emoji: '🍩', d: 30 },
-  { name: 'Hand Hearts', emoji: '🫶', d: 100 },
-  { name: 'Confetti', emoji: '🎊', d: 100 },
-  { name: 'Money Gun', emoji: '💸', d: 500 }
-];
-
-/** Helper tạo danh sách 3 mốc quà tặng mở khóa tính năng theo cấu hình hiện tại */
-function buildGiftTiers(medium = 10, large = 100) {
-  const pick = (lo, hi) => TIKTOK_GIFTS.find((g) => g.d >= lo && g.d < hi);
-  return [
-    {
-      key: 'small',
-      gift: pick(0, medium),
-      label: 'Quà nhỏ',
-      coins: `1+ xu`,
-      mult: 'x2 điểm',
-      shortExtra: '',
-      detail: 'Nhân đôi điểm nếu trả lời đúng'
-    },
-    {
-      key: 'medium',
-      gift: pick(medium, large),
-      label: 'Quà vừa',
-      coins: `${medium}+ xu`,
-      mult: 'x3 điểm',
-      shortExtra: '+5 giây',
-      detail: 'Nhân 3 điểm & thêm 5 giây suy nghĩ'
-    },
-    {
-      key: 'large',
-      gift: pick(large, Infinity),
-      label: 'Quà lớn',
-      coins: `${large}+ xu`,
-      mult: 'x5 điểm',
-      shortExtra: '🛡️ Giữ chuỗi',
-      detail: 'Nhân 5 điểm + Khiên bảo vệ chuỗi',
-      hot: true
-    }
-  ];
-}
-
-/** Bảng chú giải chi tiết Quà tặng, 50/50, Chuỗi thắng và Khiên (dùng trên BXH & Nghỉ giữa trận) */
-function GiftGuideCard({ likeTarget = 100, medium = 10, large = 100, delay = 0.2 }) {
-  const tiers = buildGiftTiers(medium, large);
+/** Bảng chú giải chi tiết Quà tặng & Trợ giúp theo chế độ đang chơi */
+function GiftGuideCard({ gameMode = 'quiz', likeTarget = 100, medium = 10, large = 100, delay = 0.2 }) {
+  const theme = getModeTheme(gameMode);
+  const tiers = buildGiftTiers(gameMode, medium, large);
   return (
     <motion.div {...rise(delay)} className="card rounded-[28px] px-7 py-5 w-full flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
@@ -137,10 +45,10 @@ function GiftGuideCard({ likeTarget = 100, medium = 10, large = 100, delay = 0.2
           <span className="w-11 h-11 rounded-xl bg-white flex items-center justify-center text-[24px] shrink-0 shadow-xs">❤️</span>
           <div className="min-w-0">
             <div className="text-[19px] font-extrabold text-[#c4202f] leading-tight">
-              Đủ {likeTarget} tim → Mở 50/50
+              {theme.guideLikeTitle(likeTarget)}
             </div>
             <div className="text-[16px] font-semibold leading-snug" style={{ color: MUTED }}>
-              Tự động loại bỏ 2 đáp án sai
+              {theme.guideLikeDesc}
             </div>
           </div>
         </div>
@@ -168,20 +76,29 @@ function GiftGuideCard({ likeTarget = 100, medium = 10, large = 100, delay = 0.2
         ))}
       </div>
 
-      {/* Giải thích rõ biểu tượng Khiên & Chuỗi thắng trên BXH */}
-      <div className="rounded-[16px] px-4 py-2.5 bg-[#eef4ff] border border-[#d6e4ff] flex items-start gap-2.5 text-[17px] leading-snug" style={{ color: NAVY }}>
-        <Shield className="w-5 h-5 shrink-0 mt-0.5" style={{ color: BLUE }} />
-        <span>
-          <strong style={{ color: BLUE }}>Khiên bảo vệ là gì?</strong> Khi có <strong style={{ color: BLUE }}>🛡️ Khiên</strong>, nếu lỡ trả lời sai hoặc bỏ lỡ 1 câu, bạn vẫn <strong style={{ color: NAVY }}>giữ nguyên chuỗi thắng 🔥</strong>{' '}
-          <span style={{ color: MUTED }}>(đúng liên tiếp cộng thưởng tới +50% điểm mỗi câu)</span>.
-        </span>
-      </div>
+      {theme.showShieldExplainer ? (
+        <div className="rounded-[16px] px-4 py-2.5 bg-[#eef4ff] border border-[#d6e4ff] flex items-start gap-2.5 text-[17px] leading-snug" style={{ color: NAVY }}>
+          <Shield className="w-5 h-5 shrink-0 mt-0.5" style={{ color: BLUE }} />
+          <span>
+            <strong style={{ color: BLUE }}>Khiên bảo vệ là gì?</strong> Khi có <strong style={{ color: BLUE }}>🛡️ Khiên</strong>, nếu lỡ trả lời sai hoặc bỏ lỡ 1 câu, bạn vẫn <strong style={{ color: NAVY }}>giữ nguyên chuỗi thắng 🔥</strong>{' '}
+            <span style={{ color: MUTED }}>(đúng liên tiếp cộng thưởng tới +50% điểm mỗi câu)</span>.
+          </span>
+        </div>
+      ) : (
+        <div className="rounded-[16px] px-4 py-2.5 bg-[#eef4ff] border border-[#d6e4ff] flex items-start gap-2.5 text-[17px] leading-snug" style={{ color: NAVY }}>
+          <Flame className="w-5 h-5 shrink-0 mt-0.5 text-[#f2a91a]" />
+          <span>
+            <strong style={{ color: BLUE }}>Luật 1 lượt/câu:</strong> Mỗi người chỉ được chốt <strong style={{ color: NAVY }}>1 bình luận đầu tiên</strong> mỗi câu — đoán chuẩn liên tiếp để cộng thưởng chuỗi thắng tới <strong style={{ color: NAVY }}>+50% điểm</strong>!
+          </span>
+        </div>
+      )}
     </motion.div>
   );
 }
 
-/** Màn chờ trước khi bắt đầu: Hero Kahoot + Vòng tròn tiến độ/Đếm ngược + Bảng điểm danh avatar + Luật chơi 3 cột */
-function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, medium, large, safeMode = false, onCountTick }) {
+/** Màn chờ trước khi bắt đầu */
+function LobbyScreen({ gameMode = 'quiz', lobby, matchNumber = 1, likeTarget = 100, remainingMs, medium, large, onCountTick }) {
+  const theme = getModeTheme(gameMode);
   const players = lobby?.players ?? 0;
   const target = lobby?.target ?? 0;
   const counting = Boolean(lobby?.counting);
@@ -219,20 +136,23 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
   const COUNT_R = 148;
   const COUNT_C = 2 * Math.PI * COUNT_R;
 
-  const giftTiers = buildGiftTiers(medium, large);
+  const giftTiers = buildGiftTiers(gameMode, medium, large);
 
   return (
     <div className="flex flex-col gap-5">
-      {/* 1. Hero Banner với 4 hình học Kahoot */}
+      {/* 1. Hero Banner */}
       <motion.div
         {...rise(0.04)}
         className="card na-sheen rounded-[32px] px-9 py-7 flex items-center justify-between gap-6 relative overflow-hidden"
       >
         <div className="flex flex-col gap-2.5 min-w-0">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <span className="pill pill-blue h-10 px-4 text-[21px] font-bold">
               <span className="ui-blink w-2.5 h-2.5 rounded-full bg-[#2f6fed]" />
               Sảnh chờ · Trận #{matchNumber}
+            </span>
+            <span className={`pill ${theme.pillClass} h-10 px-4 text-[21px] font-extrabold`}>
+              {theme.label}
             </span>
             {counting && (
               <span className="pill pill-red h-10 px-4 text-[21px] font-extrabold">
@@ -240,21 +160,21 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
               </span>
             )}
           </div>
-          <h1 className="m-0 text-[52px] font-extrabold leading-[1.12] tracking-[-0.8px]" style={{ color: NAVY }}>
-            Đấu Trí Live sắp bắt đầu!
+          <h1 className="m-0 text-[50px] font-extrabold leading-[1.12] tracking-[-0.8px]" style={{ color: NAVY }}>
+            {theme.lobbyTitle}
           </h1>
           <span className="text-[24px] font-medium" style={{ color: MUTED }}>
-            Trả lời nhanh · Tích chuỗi thắng · Tranh Top 1 bảng vàng
+            {theme.lobbySubtitle}
           </span>
         </div>
 
-        {/* 4 khối màu đặc trưng Kahoot */}
+        {/* 4 khối màu đặc trưng */}
         <div className="grid grid-cols-2 gap-2.5 shrink-0">
-          {OPTIONS.map((opt, idx) => {
+          {QUIZ_OPTIONS.map((opt, idx) => {
             const Icon = opt.Icon;
             return (
               <motion.div
-                key={LETTERS[idx]}
+                key={QUIZ_LETTERS[idx]}
                 animate={{ y: [0, idx % 2 === 0 ? -6 : 6, 0] }}
                 transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut', delay: idx * 0.2 }}
                 className="w-[62px] h-[62px] rounded-[18px] flex items-center justify-center shadow-md"
@@ -280,7 +200,6 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
               className="flex-1 flex flex-col items-center justify-center gap-6"
             >
               <div className="relative flex items-center justify-center">
-                {/* Sóng xung kích mỗi giây */}
                 <motion.span
                   key={`ring-${countSec}`}
                   initial={{ scale: 0.9, opacity: 0.75 }}
@@ -319,7 +238,7 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
                 </div>
               </div>
               <div className="pill pill-red h-12 px-6 text-[25px] font-extrabold shadow-sm">
-                ⚡ Sẵn sàng gõ A · B · C · D ngay khi câu hỏi hiện ra!
+                {theme.readyBanner}
               </div>
             </motion.div>
           ) : (
@@ -331,7 +250,6 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
               transition={{ duration: 0.45, ease: EASE }}
               className="flex flex-col gap-5"
             >
-              {/* Thẻ tiến độ vòng tròn + lời kêu gọi */}
               <div className="card rounded-[32px] px-9 py-8 flex items-center gap-9">
                 <div className="relative w-[248px] h-[248px] shrink-0 flex items-center justify-center">
                   <svg className="absolute inset-0 -rotate-90" width="248" height="248" viewBox="0 0 248 248">
@@ -412,7 +330,6 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
                 </div>
               </div>
 
-              {/* Bảng điểm danh Avatar sống động */}
               <div className="card rounded-[30px] px-8 py-6 flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <span className="text-[24px] font-extrabold flex items-center gap-2.5" style={{ color: NAVY }}>
@@ -460,13 +377,13 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
                       👋 Comment <strong style={{ color: NAVY }}>"Chơi"</strong> hoặc thả tim để hiện avatar của bạn tại đây!
                     </span>
                     <div className="flex -space-x-2">
-                      {OPTIONS.map((o, i) => (
+                      {QUIZ_OPTIONS.map((o, i) => (
                         <span
                           key={i}
                           className="w-10 h-10 rounded-full border-2 border-white flex items-center justify-center text-white text-[16px] font-black"
                           style={{ background: o.bg }}
                         >
-                          {LETTERS[i]}
+                          {QUIZ_LETTERS[i]}
                         </span>
                       ))}
                     </div>
@@ -484,18 +401,24 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
           <div className="flex items-center gap-2 text-[20px] font-extrabold" style={{ color: BLUE }}>
             <MessageCircle className="w-5 h-5" /> Bình luận
           </div>
-          <div className="flex gap-1.5">
-            {LETTERS.map((l, i) => (
-              <span
-                key={l}
-                className="w-9 h-9 rounded-[10px] flex items-center justify-center text-white text-[20px] font-black"
-                style={{ background: OPTIONS[i].bg }}
-              >
-                {l}
-              </span>
-            ))}
-          </div>
-          <span className="text-[19px] font-semibold" style={{ color: MUTED }}>Gõ A–D hoặc 1–4</span>
+          {gameMode === 'quiz' ? (
+            <div className="flex gap-1.5">
+              {QUIZ_LETTERS.map((l, i) => (
+                <span
+                  key={l}
+                  className="w-9 h-9 rounded-[10px] flex items-center justify-center text-white text-[20px] font-black"
+                  style={{ background: QUIZ_OPTIONS[i].bg }}
+                >
+                  {l}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="text-[22px] font-black leading-tight" style={{ color: NAVY }}>
+              {theme.shortLabel}
+            </div>
+          )}
+          <span className="text-[19px] font-semibold" style={{ color: MUTED }}>{theme.commentRuleLabel}</span>
         </div>
 
         <div className="card rounded-[24px] px-5 py-4 flex flex-col justify-between gap-2">
@@ -503,10 +426,10 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
             <Heart className="w-5 h-5 fill-[#e5484d]" /> Thả tim
           </div>
           <div className="text-[24px] font-black leading-tight" style={{ color: NAVY }}>
-            Trợ giúp <span className="text-[#e5484d]">50/50</span>
+            {theme.likeTitle}
           </div>
           <span className="text-[19px] font-semibold" style={{ color: MUTED }}>
-            Đủ {likeTarget} tim loại 2 câu sai
+            {theme.likeDetail(likeTarget)}
           </span>
         </div>
 
@@ -532,26 +455,15 @@ function LobbyScreen({ lobby, matchNumber = 1, likeTarget = 100, remainingMs, me
             ))}
           </div>
           <span className="text-[14px] font-semibold leading-tight" style={{ color: MUTED }}>
-            🛡️ Khiên: sai 1 câu không mất chuỗi
+            {theme.showShieldExplainer
+              ? '🛡️ Khiên: sai 1 câu không mất chuỗi'
+              : '⚡ Quà nhỏ mở sẵn chữ cái câu kế tiếp'}
           </span>
         </div>
       </motion.div>
     </div>
   );
 }
-
-function optionFontSize(text, big = 42) {
-  const len = String(text || '').length;
-  if (len > 40) return big - 10;
-  if (len > 22) return big - 5;
-  return big;
-}
-
-const rise = (delay = 0) => ({
-  initial: { opacity: 0, y: 32 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.7, ease: EASE, delay }
-});
 
 function AudioDebug({ audio }) {
   const [, tick] = useState(0);
@@ -790,6 +702,11 @@ export default function PlayStage() {
               fiftyFiftyTriggered: msg.data.fiftyFiftyTriggered,
               eliminatedIndices: msg.data.eliminatedIndices
             } : prev);
+          } else if (msg.type === 'mode_progress') {
+            setGameState(prev => prev ? {
+              ...prev,
+              modeState: msg.data.modeState
+            } : prev);
           } else if (msg.type === 'gift_event') {
             const g = msg.data;
             setGiftBanner({ ...g, key: Date.now() });
@@ -851,14 +768,15 @@ export default function PlayStage() {
   const question = gameState?.question;
   const stats = gameState?.revealStats;
   const correctIdx = stats?.correctIndex ?? -1;
-  const ringColor = isUrgent || isTimeUp ? '#e5484d' : BLUE;
+  const gameMode = gameState?.gameMode || 'quiz';
+  const modeTheme = getModeTheme(gameMode);
 
   return (
     <StageFrame>
       <ArenaBackground
         variant={PHASE_VARIANT[phase] || 'question'}
         heat={isUrgent ? 1 : isTimeUp ? 0.5 : 0}
-        highlight={isReveal ? correctIdx : -1}
+        highlight={isReveal && gameMode === 'quiz' ? correctIdx : -1}
         podiumPlayers={phase === 'PODIUM' ? gameState?.podium : null}
         onPodiumAnchors={handlePodiumAnchors}
       />
@@ -886,14 +804,14 @@ export default function PlayStage() {
               <Heart className="w-6 h-6 text-[#e5484d] fill-[#e5484d]" />
             </span>
             {gameState.fiftyFiftyTriggered ? (
-              <span className="text-[20px] font-bold text-[#18794e]">Đã mở trợ giúp 50/50</span>
+              <span className="text-[20px] font-bold text-[#18794e]">{modeTheme.likeHeaderDone}</span>
             ) : (
               <>
                 <span className="num text-[24px] font-extrabold">{likes}<span className="font-semibold" style={{ color: MUTED }}>/{likeTarget}</span></span>
                 <span className="block w-[64px] h-2 rounded-full bg-[#e8edf5] overflow-hidden">
                   <span className="block h-full rounded-full bg-[#e5484d] transition-[width] duration-300" style={{ width: `${likePct}%` }} />
                 </span>
-                <span className="text-[20px] font-semibold" style={{ color: MUTED }}>trợ giúp 50/50</span>
+                <span className="text-[20px] font-semibold" style={{ color: MUTED }}>{modeTheme.likeHeaderPending}</span>
               </>
             )}
           </motion.div>
@@ -913,7 +831,7 @@ export default function PlayStage() {
               <span className="block w-[190px] h-[6px] rounded-full bg-[#e8edf5] overflow-hidden">
                 <span
                   className="block h-full rounded-full transition-[width] duration-500"
-                  style={{ width: `${phase === 'PODIUM' ? 100 : Math.min(100, (qNum / Math.max(1, qTotal)) * 100)}%`, background: BLUE }}
+                  style={{ width: `${phase === 'PODIUM' ? 100 : Math.min(100, (qNum / Math.max(1, qTotal)) * 100)}%`, background: modeTheme.accent }}
                 />
               </span>
             </>
@@ -933,10 +851,10 @@ export default function PlayStage() {
               className="flex-1 flex flex-col justify-center"
             >
               <div className="card rounded-[30px] px-12 py-11 flex flex-col gap-4">
-                <span className="pill pill-blue self-start h-11 px-4 text-[22px]">Trắc nghiệm trực tiếp</span>
+                <span className={`pill ${modeTheme.pillClass} self-start h-11 px-4 text-[22px]`}>{modeTheme.label}</span>
                 <h1 className="m-0 text-[44px] font-extrabold leading-tight [text-wrap:balance]">
                   {phase === 'IDLE'
-                    ? 'Kho câu hỏi đang trống — hãy thêm câu hỏi trong trang /admin!'
+                    ? `Chế độ "${modeTheme.label}" chưa có câu hỏi — hãy thêm hoặc nạp bộ mẫu trong trang /admin!`
                     : 'Đang kết nối máy chủ Đấu Trí Live...'}
                 </h1>
               </div>
@@ -952,13 +870,13 @@ export default function PlayStage() {
               className="flex flex-col justify-center h-full"
             >
               <LobbyScreen
+                gameMode={gameMode}
                 lobby={gameState.lobby}
                 matchNumber={gameState.matchNumber}
                 likeTarget={likeTarget}
                 remainingMs={gameState.remainingMs}
                 medium={gameState?.giftMediumDiamonds ?? 10}
                 large={gameState?.giftLargeDiamonds ?? 100}
-                safeMode={Boolean(gameState?.tiktokSafeMode)}
                 onCountTick={() => audioRef.current?.playSfx('tick')}
               />
             </motion.div>
@@ -976,7 +894,7 @@ export default function PlayStage() {
               {/* Thẻ thông báo trận mới */}
               <motion.div {...rise(0.05)} className="card na-sheen rounded-[34px] px-10 py-7 w-full flex flex-col items-center text-center gap-3">
                 <span className="pill pill-amber h-11 px-5 text-[22px] font-extrabold">
-                  ✨ Nghỉ giải lao · Chuẩn bị trận mới
+                  ✨ Nghỉ giải lao · {modeTheme.label}
                 </span>
                 <h1 className="m-0 text-[54px] font-black leading-tight tracking-[-0.8px]" style={{ color: NAVY }}>
                   Trận #{gameState.matchNumber} sắp bắt đầu!
@@ -1040,11 +958,11 @@ export default function PlayStage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-[#cbd5e1]" />
                 <span className="flex items-center gap-2">
                   <MessageCircle className="w-6 h-6" style={{ color: BLUE }} />
-                  Sẵn sàng gõ A · B · C · D!
+                  {modeTheme.intermissionPrompt}
                 </span>
               </motion.div>
 
-              {/* Bảng Vua Thắng Trận (tích lũy nhiều trận trong phiên live) */}
+              {/* Bảng Vua Thắng Trận */}
               {gameState?.hallOfFame?.length > 0 && (
                 <motion.div {...rise(0.18)} className="card rounded-[26px] px-7 py-5 w-full flex flex-col gap-3">
                   <div className="flex items-center justify-between">
@@ -1085,8 +1003,9 @@ export default function PlayStage() {
                 </motion.div>
               )}
 
-              {/* Bảng chú giải chi tiết quà tặng, 50/50 & khiên */}
+              {/* Bảng chú giải chi tiết quà tặng */}
               <GiftGuideCard
+                gameMode={gameMode}
                 likeTarget={likeTarget}
                 medium={gameState?.giftMediumDiamonds ?? 10}
                 large={gameState?.giftLargeDiamonds ?? 100}
@@ -1117,239 +1036,73 @@ export default function PlayStage() {
             </motion.div>
           )}
 
-          {isQuestion && (
-            <motion.div
-              key={`q-${question?.id}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, y: -16 }}
-              className="flex flex-col gap-[18px] h-full"
-            >
-              {/* Hàng trên: đồng hồ đếm ngược bên trái để chừa hoàn toàn góc phải cho bảng Mục tiêu quà TikTok */}
-              <div className="flex items-center justify-start">
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.7 }}
-                  animate={isUrgent ? { opacity: 1, scale: [1, 1.06, 1] } : { opacity: 1, scale: 1 }}
-                  transition={isUrgent ? { repeat: Infinity, duration: 0.6 } : { duration: 0.6, ease: EASE, delay: 0.16 }}
-                  className="card relative w-[136px] h-[136px] rounded-full shrink-0"
-                >
-                  <svg className="absolute inset-0" width="136" height="136" viewBox="0 0 220 220" aria-hidden="true">
-                    <circle cx="110" cy="110" r={RING_R} fill="none" stroke="#e8edf5" strokeWidth="12" />
-                    <circle
-                      cx="110" cy="110" r={RING_R} fill="none"
-                      stroke={ringColor} strokeWidth="12" strokeLinecap="round"
-                      strokeDasharray={RING_C}
-                      strokeDashoffset={RING_C * (1 - timerFrac)}
-                      transform="rotate(-90 110 110)"
-                      style={{ transition: 'stroke-dashoffset .2s linear, stroke .3s' }}
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="num text-[52px] font-extrabold leading-none" style={{ color: isUrgent || isTimeUp ? '#c4202f' : NAVY }}>{sec}</span>
-                    <span className="text-[15px] font-semibold" style={{ color: MUTED }}>giây</span>
-                  </div>
-                </motion.div>
-              </div>
-
-              {/* Khoảng đệm trên vừa tầm để thấy nền 3D và né bảng Mục tiêu quà bên phải */}
-              <div className="h-[120px] shrink-0" />
-
-              {/* Question card */}
-              <motion.div
-                {...rise(0.18)}
-                className="card rounded-[28px] px-10 pt-6 pb-7 flex flex-col gap-3 transition-[border-color] duration-300"
-                style={isUrgent || isTimeUp ? { borderColor: '#f4b4ba' } : undefined}
-              >
-                <span className="flex items-center gap-2.5">
-                  <span className="pill pill-grey h-9 px-3 text-[20px]">{question?.category || 'Kiến thức chung'}</span>
-                  {isTimeUp && <span className="pill pill-red h-9 px-3 text-[20px] ml-auto">Hết giờ!</span>}
-                </span>
-                <h1 className={`m-0 font-extrabold leading-[1.28] tracking-[-0.3px] [text-wrap:balance] ${String(question?.question || '').length > 90 ? 'text-[35px]' : 'text-[41px]'}`}>
-                  {question?.question}
-                </h1>
-              </motion.div>
-
-              {/* 4 answer tiles — đặt ngay dưới câu hỏi, hoàn toàn nằm trên vùng bàn phím */}
-              <div className="grid grid-cols-2 gap-[18px]">
-                {(question?.options || []).map((opt, idx) => {
-                  const o = OPTIONS[idx];
-                  const isEliminated = (gameState.eliminatedIndices || []).includes(idx);
-                  return (
-                    <motion.div key={idx} {...rise(0.24 + idx * 0.08)}>
-                      <motion.div
-                          animate={{
-                            scale: isEliminated ? 0.94 : 1,
-                            opacity: isEliminated ? 0.45 : 1,
-                            filter: isEliminated ? 'grayscale(1)' : 'grayscale(0)'
-                          }}
-                          transition={{ duration: 0.6, ease: EASE }}
-                          className="na-sheen rounded-[26px] h-[168px] px-6 py-5 box-border flex flex-col justify-between border border-white"
-                          style={{
-                            color: NAVY,
-                            background: `linear-gradient(135deg, #ffffff 0%, #ffffff 35%, ${o.tint} 100%)`,
-                            '--sheen': 'rgba(255,255,255,.7)',
-                            boxShadow: `0 14px 32px ${o.glow}, 0 2px 6px rgba(28,45,90,.06)`
-                          }}
-                        >
-                          <span className="flex items-center justify-between">
-                            <span className="w-[50px] h-[50px] rounded-[15px] flex items-center justify-center" style={{ background: o.bg }}>
-                              <o.Icon className="w-[25px] h-[25px] text-white fill-white" />
-                            </span>
-                            {isEliminated && <span className="pill h-9 px-3 text-[19px] bg-[#eef1f6] text-[#5b6680]">Đã loại</span>}
-                          </span>
-                          <span
-                            className={`relative z-[1] font-extrabold leading-[1.15] line-clamp-2 ${isEliminated ? 'line-through' : ''}`}
-                            style={{ fontSize: optionFontSize(opt, 36) }}
-                          >
-                            {opt}
-                          </span>
-                          <span aria-hidden="true" className="absolute right-[16px] -bottom-[28px] text-[154px] font-extrabold leading-none opacity-[.14]" style={{ color: o.bg }}>
-                            {LETTERS[idx]}
-                          </span>
-                        </motion.div>
-                    </motion.div>
-                  );
-                })}
-              </div>
-
-              {/* Vùng avatar user đã chốt nằm ngay dưới 4 đáp án (chỉ hiện avatar lớn + dấu tích, tới 29 người) */}
-              <div className="flex-1 min-h-0 overflow-hidden pt-2">
-                {feed.length > 0 && (
-                  <div className="grid grid-cols-10 gap-x-4 gap-y-3.5 justify-items-center content-start">
-                    <AnimatePresence initial={false} mode="popLayout">
-                      {feed.map((f) => (
-                        <motion.div
-                          key={f.key}
-                          layout="position"
-                          initial={{ opacity: 0, scale: 0.6 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.6 }}
-                          transition={{
-                            layout: { duration: 0.22, ease: EASE },
-                            scale: { type: 'spring', stiffness: 420, damping: 22 },
-                            opacity: { duration: 0.18 }
-                          }}
-                          className="relative w-[78px] h-[78px]"
-                          title={f.nickname}
-                        >
-                          <img
-                            src={safeAvatar(f.avatar, f.nickname)}
-                            alt=""
-                            className="w-full h-full rounded-full object-cover border-[3.5px] border-white shadow-[0_6px_16px_rgba(28,45,90,.22)]"
-                          />
-                          <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#18a058] border-[3px] border-white flex items-center justify-center shadow-sm">
-                            <Check className="w-4 h-4 text-white" strokeWidth={3.5} />
-                          </span>
-                        </motion.div>
-                      ))}
-                    </AnimatePresence>
-                    {answerCount > feed.length && (
-                      <div className="card w-[78px] h-[78px] rounded-full flex items-center justify-center text-[22px] font-extrabold text-[#1f3a8a] border-[3px] border-white">
-                        +{answerCount - feed.length}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </motion.div>
+          {isQuestion && gameMode === 'quiz' && (
+            <QuizQuestionView
+              question={question}
+              eliminatedIndices={gameState?.eliminatedIndices || []}
+              sec={sec}
+              timerFrac={timerFrac}
+              isUrgent={isUrgent}
+              isTimeUp={isTimeUp}
+              feed={feed}
+              answerCount={answerCount}
+            />
           )}
 
-          {isReveal && (
-            <motion.div
-              key={`r-${question?.id}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, y: -16 }}
-              className="flex flex-col justify-center gap-[22px] h-full"
-            >
-              {/* Answer tiles with distribution — đồng bộ vị trí nửa trên như pha hỏi */}
-              <div className="grid grid-cols-2 gap-[22px]">
-                {(question?.options || []).map((opt, idx) => {
-                  const o = OPTIONS[idx];
-                  const isCorrect = idx === correctIdx;
-                  const count = stats?.counts?.[idx] || 0;
-                  const pct = stats?.totalAnswers > 0 ? Math.round((count / stats.totalAnswers) * 100) : 0;
-                  return (
-                    <motion.div key={idx} {...rise(0.2 + idx * 0.12)} className={isCorrect ? 'z-[2]' : ''}>
-                      <div
-                        className={`relative overflow-hidden rounded-[28px] h-[214px] px-7 py-6 box-border flex flex-col justify-between border transition-[transform,opacity,filter] duration-500 ${
-                          isCorrect ? 'na-sheen na-win scale-[1.04] border-white' : 'border-white scale-[.95] opacity-55 saturate-[.6]'
-                        }`}
-                        style={{
-                          color: NAVY,
-                          background: `linear-gradient(135deg, #ffffff 0%, #ffffff 35%, ${o.tint} 100%)`,
-                          '--win': o.bg,
-                          '--win-glow': o.glow.replace(/[\d.]+\)$/, '.5)'),
-                          '--sheen': 'rgba(255,255,255,.7)',
-                          boxShadow: isCorrect
-                            ? `0 0 0 4px #ffffff, 0 0 0 8px ${o.bg}, 0 22px 46px ${o.glow.replace(/[\d.]+\)$/, '.42)')}`
-                            : `0 12px 28px ${o.glow}`
-                        }}
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="flex items-center gap-3 min-w-0">
-                            <span className="w-[52px] h-[52px] rounded-[15px] flex items-center justify-center shrink-0" style={{ background: o.bg }}>
-                              {isCorrect
-                                ? <Check className="w-8 h-8 text-white" strokeWidth={3.2} />
-                                : <o.Icon className="w-6 h-6 text-white fill-white" />}
-                            </span>
-                            <span className="font-extrabold truncate" style={{ fontSize: optionFontSize(opt, 34) }}>{opt}</span>
-                          </span>
-                          <span className={`num font-extrabold shrink-0 ${isCorrect ? 'text-[46px]' : 'text-[38px]'}`}>
-                            <CountUp value={pct} delay={0.5} />%
-                          </span>
-                        </div>
-                        <div className="flex flex-col gap-2.5">
-                          <div className="h-3.5 rounded-full overflow-hidden bg-[#0f1b3d]/[.07]">
-                            <motion.div
-                              initial={{ width: 0 }}
-                              animate={{ width: `${pct}%` }}
-                              transition={{ duration: 1.3, ease: EASE, delay: 0.5 }}
-                              className="h-3.5 rounded-full"
-                              style={{ background: o.bg }}
-                            />
-                          </div>
-                          <span className="flex items-center justify-between text-[22px] font-semibold" style={{ color: MUTED }}>
-                            <span>{count.toLocaleString('vi-VN')} lượt chọn</span>
-                            {isCorrect && <span className="pill h-9 px-3 text-[19px] text-white" style={{ background: o.bg }}>Đúng</span>}
-                          </span>
-                        </div>
-                        <span aria-hidden="true" className="absolute right-[18px] -bottom-[40px] text-[170px] font-extrabold leading-none opacity-[.12] pointer-events-none" style={{ color: o.bg }}>
-                          {LETTERS[idx]}
-                        </span>
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </div>
+          {isQuestion && gameMode === 'word_scramble' && (
+            <ScrambleQuestionView
+              question={question}
+              modeState={gameState?.modeState}
+              sec={sec}
+              timerFrac={timerFrac}
+              isUrgent={isUrgent}
+              isTimeUp={isTimeUp}
+              feed={feed}
+              answerCount={answerCount}
+            />
+          )}
 
-              {/* Fastest correct */}
-              {stats?.fastestCorrect?.length > 0 && (
-                <motion.div {...rise(0.7)} className="card rounded-[30px] px-8 py-6 flex flex-col gap-3">
-                  <span className="flex items-center gap-2.5 text-[24px] font-extrabold">
-                    <span className="w-10 h-10 rounded-xl bg-[#fff2d6] flex items-center justify-center">
-                      <Zap className="w-6 h-6 text-[#d48806] fill-[#f2a91a]" />
-                    </span>
-                    Trả lời đúng nhanh nhất
-                  </span>
-                  {stats.fastestCorrect.map((p, i) => (
-                    <motion.div
-                      key={p.userId}
-                      initial={{ opacity: 0, x: 30 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ duration: 0.6, ease: EASE, delay: 0.85 + i * 0.12 }}
-                      className={`flex items-center gap-4 py-2.5 ${i > 0 ? 'border-t border-[#eef1f6]' : ''}`}
-                    >
-                      <span className="num w-8 text-[24px] font-bold" style={{ color: MUTED }}>{i + 1}</span>
-                      <Avatar src={p.avatar} name={p.nickname} size={56} />
-                      <span className="flex-1 min-w-0 text-[26px] font-bold truncate">{p.nickname}</span>
-                      {p.giftMultiplier > 1 && <span className="pill pill-amber h-9 px-3 text-[20px]">x{p.giftMultiplier}</span>}
-                      <span className="pill pill-green h-10 px-3.5 text-[22px] num">+{p.points.toLocaleString('vi-VN')}</span>
-                    </motion.div>
-                  ))}
-                </motion.div>
-              )}
-            </motion.div>
+          {isQuestion && gameMode === 'vi_to_en' && (
+            <TranslateQuestionView
+              question={question}
+              modeState={gameState?.modeState}
+              sec={sec}
+              timerFrac={timerFrac}
+              isUrgent={isUrgent}
+              isTimeUp={isTimeUp}
+              feed={feed}
+              answerCount={answerCount}
+            />
+          )}
+
+          {isQuestion && gameMode === 'hidden_word' && (
+            <HiddenWordQuestionView
+              question={question}
+              modeState={gameState?.modeState}
+              hiddenRevealIntervalSec={gameState?.hiddenRevealIntervalSec ?? 4}
+              sec={sec}
+              timerFrac={timerFrac}
+              isUrgent={isUrgent}
+              isTimeUp={isTimeUp}
+              feed={feed}
+              answerCount={answerCount}
+            />
+          )}
+
+          {isReveal && gameMode === 'quiz' && (
+            <QuizRevealView question={question} stats={stats} />
+          )}
+
+          {isReveal && gameMode === 'word_scramble' && (
+            <ScrambleRevealView question={question} stats={stats} />
+          )}
+
+          {isReveal && gameMode === 'vi_to_en' && (
+            <TranslateRevealView question={question} stats={stats} />
+          )}
+
+          {isReveal && gameMode === 'hidden_word' && (
+            <HiddenWordRevealView question={question} stats={stats} />
           )}
 
           {phase === 'LEADERBOARD' && (
@@ -1374,7 +1127,7 @@ export default function PlayStage() {
 
                 {(gameState.leaderboard || []).length === 0 ? (
                   <div className="rounded-[22px] bg-[#f5f8ff] p-9 text-center text-[30px] font-bold">
-                    Chưa có ai ghi điểm — Comment A / B / C / D ngay!
+                    {modeTheme.emptyLeaderboardPrompt}
                   </div>
                 ) : (
                   gameState.leaderboard.map((p, idx) => {
@@ -1417,8 +1170,9 @@ export default function PlayStage() {
                 )}
               </motion.div>
 
-              {/* Bảng chú giải chi tiết ngay dưới BXH (nằm hoàn toàn trong vùng an toàn trên khung chat) */}
+              {/* Bảng chú giải chi tiết ngay dưới BXH */}
               <GiftGuideCard
+                gameMode={gameMode}
                 likeTarget={likeTarget}
                 medium={gameState?.giftMediumDiamonds ?? 10}
                 large={gameState?.giftLargeDiamonds ?? 100}
