@@ -5,6 +5,34 @@ import {
 } from 'lucide-react';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
+const GAME_MODE_META = [
+  { id: 'quiz', label: 'Trắc nghiệm A/B/C/D', badge: 'Quiz', summary: '50/50 • x2 • x3+5s • x5+Khiên' },
+  { id: 'word_scramble', label: 'Sắp xếp từ', badge: 'Ghép chữ', summary: 'Mở 1 chữ • Quà nhỏ: Mở chữ • x3 • x5' },
+  { id: 'vi_to_en', label: 'Dịch Việt → Anh', badge: 'Việt-Anh', summary: 'Gợi ý 1 chữ • Quà nhỏ: Mở chữ • x3 • x5' },
+  { id: 'hidden_word', label: 'Lật ô chữ', badge: 'Ô chữ ẩn', summary: 'Tự lật theo giây • Quà nhỏ: Mở chữ • x3 • x5' }
+];
+
+function makeEmptyQuestion(type = 'quiz', category = 'Kiến thức chung') {
+  return {
+    type,
+    category,
+    question: '',
+    options: ['', '', '', ''],
+    correctIndex: 0,
+    answer: '',
+    hint: '',
+    promptVi: '',
+    partOfSpeech: '',
+    acceptedAnswersText: ''
+  };
+}
+
+function parseAcceptedAnswersInput(raw) {
+  return String(raw || '')
+    .split(/[,\n|]/)
+    .map(s => s.trim())
+    .filter(Boolean);
+}
 
 async function api(url, opts = {}) {
   const res = await fetch(url, {
@@ -22,6 +50,8 @@ export default function AdminPage() {
   const [game, setGame] = useState(null);
   const [settings, setSettings] = useState(null);
   const [categories, setCategories] = useState([]);
+  const [categoriesByMode, setCategoriesByMode] = useState({});
+  const [questionCountsByMode, setQuestionCountsByMode] = useState({});
   const [questions, setQuestions] = useState([]);
   const [botEnabled, setBotEnabled] = useState(false);
   const [botAllowGifts, setBotAllowGifts] = useState(true);
@@ -32,13 +62,16 @@ export default function AdminPage() {
   const [logs, setLogs] = useState([]);
 
   const [simName, setSimName] = useState('');
-  const [voiceTestText, setVoiceTestText] = useState('^Xin chào các bạn đang xem livestream! | Bình luận A, B, C hoặc D để giành top 1 ngay nào!');
+  const [simWordComment, setSimWordComment] = useState('');
+  const [voiceTestText, setVoiceTestText] = useState('^Xin chào các bạn đang xem livestream! | Hãy tham gia bình luận để giành top 1 ngay nào!');
   const [searchQ, setSearchQ] = useState('');
+  const [questionModeFilter, setQuestionModeFilter] = useState('all');
+  const [editingVoiceMode, setEditingVoiceMode] = useState('quiz');
   const [deletedLiveIds, setDeletedLiveIds] = useState(() => new Set());
   const [toast, setToast] = useState(null);
 
   // Add/Edit Question state
-  const [newQ, setNewQ] = useState({ category: 'Kiến thức chung', question: '', options: ['', '', '', ''], correctIndex: 0 });
+  const [newQ, setNewQ] = useState(() => makeEmptyQuestion('quiz', 'Kiến thức chung'));
   const [editingQ, setEditingQ] = useState(null);
 
   // Import state
@@ -66,6 +99,11 @@ export default function AdminPage() {
       setLogs(st.logs || []);
       setQuestions(qd.questions || []);
       setCategories(qd.categories || []);
+      setCategoriesByMode(qd.categoriesByMode || st.categoriesByMode || {});
+      setQuestionCountsByMode(qd.questionCountsByMode || st.questionCountsByMode || {});
+      if (st.settings?.gameMode) {
+        setEditingVoiceMode(st.settings.gameMode);
+      }
     } catch (err) {
       notify(err.message, true);
     }
@@ -154,13 +192,87 @@ export default function AdminPage() {
     }
   };
 
+  const handleSelectGameMode = async (nextMode) => {
+    if (!settings || settings.gameMode === nextMode) return;
+    try {
+      const updated = await api('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ gameMode: nextMode, enabledCategories: [] })
+      });
+      setSettings(updated);
+      setEditingVoiceMode(nextMode);
+      setQuestionModeFilter(nextMode);
+      setNewQ(makeEmptyQuestion(nextMode, newQ.category || 'Kiến thức chung'));
+      const modeLabel = GAME_MODE_META.find(m => m.id === nextMode)?.label || nextMode;
+      notify(`Đã chuyển sang chế độ: ${modeLabel}`);
+    } catch (err) {
+      notify(err.message, true);
+    }
+  };
+
+  const refreshQuestionBank = async () => {
+    const qd = await api('/api/questions');
+    setQuestions(qd.questions || []);
+    setCategories(qd.categories || []);
+    setCategoriesByMode(qd.categoriesByMode || {});
+    setQuestionCountsByMode(qd.questionCountsByMode || {});
+  };
+
+  const buildQuestionPayload = (form) => {
+    const t = form.type || 'quiz';
+    if (t === 'word_scramble' || t === 'hidden_word') {
+      return {
+        type: t,
+        category: form.category,
+        answer: form.answer,
+        hint: form.hint || ''
+      };
+    }
+    if (t === 'vi_to_en') {
+      return {
+        type: 'vi_to_en',
+        category: form.category,
+        promptVi: form.promptVi,
+        partOfSpeech: form.partOfSpeech || '',
+        acceptedAnswers: Array.isArray(form.acceptedAnswers)
+          ? form.acceptedAnswers
+          : parseAcceptedAnswersInput(form.acceptedAnswersText)
+      };
+    }
+    return {
+      type: 'quiz',
+      category: form.category,
+      question: form.question,
+      options: form.options,
+      correctIndex: form.correctIndex
+    };
+  };
+
   const handleAddQuestion = async () => {
     try {
-      const created = await api('/api/questions', { method: 'POST', body: JSON.stringify(newQ) });
-      setQuestions(prev => [...prev, created]);
-      if (!categories.includes(created.category)) setCategories(prev => [...prev, created.category]);
-      setNewQ({ category: newQ.category, question: '', options: ['', '', '', ''], correctIndex: 0 });
+      const payload = buildQuestionPayload(newQ);
+      await api('/api/questions', { method: 'POST', body: JSON.stringify(payload) });
+      await refreshQuestionBank();
+      setNewQ(makeEmptyQuestion(payload.type, newQ.category));
       notify('Đã thêm câu hỏi mới!');
+    } catch (err) {
+      notify(err.message, true);
+    }
+  };
+
+  const handleSeedStarter = async (targetMode) => {
+    try {
+      const body = targetMode && targetMode !== 'all' && targetMode !== 'quiz'
+        ? { gameMode: targetMode }
+        : {};
+      const res = await api('/api/questions/seed', {
+        method: 'POST',
+        body: JSON.stringify(body)
+      });
+      await refreshQuestionBank();
+      notify(res.added > 0
+        ? `Đã nạp ${res.added} câu hỏi mẫu!`
+        : 'Bộ câu hỏi mẫu đã có sẵn trong kho!');
     } catch (err) {
       notify(err.message, true);
     }
@@ -169,12 +281,12 @@ export default function AdminPage() {
   const handleSaveEdit = async () => {
     if (!editingQ) return;
     try {
-      const updated = await api(`/api/questions/${encodeURIComponent(editingQ.id)}`, {
+      const payload = buildQuestionPayload(editingQ);
+      await api(`/api/questions/${encodeURIComponent(editingQ.id)}`, {
         method: 'PUT',
-        body: JSON.stringify(editingQ)
+        body: JSON.stringify(payload)
       });
-      setQuestions(prev => prev.map(q => (q.id === updated.id ? updated : q)));
-      if (!categories.includes(updated.category)) setCategories(prev => [...prev, updated.category]);
+      await refreshQuestionBank();
       setEditingQ(null);
       notify('Đã cập nhật câu hỏi!');
     } catch (err) {
@@ -185,7 +297,7 @@ export default function AdminPage() {
   const handleDeleteQuestion = async (id, { fromLive = false } = {}) => {
     try {
       await api(`/api/questions/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      setQuestions(prev => prev.filter(q => q.id !== id));
+      await refreshQuestionBank();
       setDeletedLiveIds(prev => {
         const next = new Set(prev);
         next.add(id);
@@ -206,21 +318,33 @@ export default function AdminPage() {
       });
       const errMsg = res.errors?.length ? ` | Lỗi: ${res.errors.slice(0, 3).join('; ')}` : '';
       setImportResult(`Đã nhập ${res.added} câu, bỏ qua ${res.skipped} dòng lỗi.${errMsg}`);
-      const qd = await api('/api/questions');
-      setQuestions(qd.questions || []);
-      setCategories(qd.categories || []);
+      await refreshQuestionBank();
       notify(res.added > 0 ? `Nhập thành công ${res.added} câu!` : 'Không có câu hỏi hợp lệ nào!', res.added === 0);
     } catch (err) {
       notify(err.message, true);
     }
   };
 
-  const filteredQuestions = searchQ.trim()
-    ? questions.filter(q =>
-        q.question.toLowerCase().includes(searchQ.toLowerCase()) ||
-        q.category.toLowerCase().includes(searchQ.toLowerCase())
-      )
-    : questions;
+  const activeGameMode = settings?.gameMode || game?.gameMode || 'quiz';
+  const modeSwitchBlocked = Boolean(game?.running && !['IDLE', 'LOBBY'].includes(game?.phase));
+  const activeModeCategories = categoriesByMode[activeGameMode] || categories;
+
+  const filteredQuestions = questions.filter(q => {
+    const qType = q.type || 'quiz';
+    if (questionModeFilter !== 'all' && qType !== questionModeFilter) return false;
+    if (!searchQ.trim()) return true;
+    const needle = searchQ.toLowerCase();
+    const haystack = [
+      q.id,
+      q.category,
+      q.question,
+      q.answer,
+      q.hint,
+      q.promptVi,
+      ...(q.acceptedAnswers || [])
+    ].filter(Boolean).join(' ').toLowerCase();
+    return haystack.includes(needle);
+  });
 
   return (
     <div className="min-h-screen bg-[#0c0e18] text-slate-100 pb-12">
@@ -348,6 +472,7 @@ export default function AdminPage() {
             {game?.question && (() => {
               const liveQ = game.question;
               const liveFullQ = questions.find(q => q.id === liveQ.id);
+              const liveType = liveQ.type || game.gameMode || 'quiz';
               const liveCorrectIdx = liveFullQ?.correctIndex ?? liveQ.correctIndex;
               const isDeletedLive = deletedLiveIds.has(liveQ.id) || (questions.length > 0 && !liveFullQ);
               return (
@@ -356,16 +481,37 @@ export default function AdminPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
                         <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Đang phát live ({game.phase})</span>
+                        <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300">{liveType}</span>
                         <span className="text-violet-400">{liveQ.category} • {liveQ.id}</span>
                       </div>
-                      <div className="text-sm font-bold text-white mt-1.5">{liveQ.question}</div>
-                      <div className="text-xs text-slate-300 mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1">
-                        {liveQ.options?.map((opt, idx) => (
-                          <span key={idx} className={idx === liveCorrectIdx ? 'text-emerald-400 font-bold' : ''}>
-                            {LETTERS[idx]}. {opt}
-                          </span>
-                        ))}
-                      </div>
+                      {liveType === 'quiz' ? (
+                        <>
+                          <div className="text-sm font-bold text-white mt-1.5">{liveQ.question}</div>
+                          <div className="text-xs text-slate-300 mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1">
+                            {liveQ.options?.map((opt, idx) => (
+                              <span key={idx} className={idx === liveCorrectIdx ? 'text-emerald-400 font-bold' : ''}>
+                                {LETTERS[idx]}. {opt}
+                              </span>
+                            ))}
+                          </div>
+                        </>
+                      ) : liveType === 'vi_to_en' ? (
+                        <>
+                          <div className="text-sm font-bold text-white mt-1.5">
+                            “{liveQ.promptVi}” {liveQ.partOfSpeech ? `(${liveQ.partOfSpeech})` : ''}
+                          </div>
+                          <div className="text-xs text-emerald-400 font-bold mt-1">
+                            Đáp án: {(liveFullQ?.acceptedAnswers || liveQ.acceptedAnswers || []).join(' | ') || '—'}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-sm font-bold text-emerald-400 mt-1.5">
+                            Từ khóa: {liveFullQ?.answer || liveQ.answer || '—'}
+                          </div>
+                          {liveQ.hint && <div className="text-xs text-slate-300 mt-1">Gợi ý: {liveQ.hint}</div>}
+                        </>
+                      )}
                     </div>
                     {isDeletedLive ? (
                       <span className="shrink-0 px-3 py-1.5 rounded-lg bg-slate-800 text-amber-300 text-[11px] font-bold">
@@ -457,29 +603,50 @@ export default function AdminPage() {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs text-slate-400 font-semibold mb-1.5">Tên giả lập & Comment đáp án:</label>
+                <label className="block text-xs text-slate-400 font-semibold mb-1.5">Tên giả lập &amp; Comment đáp án:</label>
                 <input
                   value={simName}
                   onChange={e => setSimName(e.target.value)}
                   placeholder="Tên người xem (để trống = ngẫu nhiên)"
                   className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-3 py-1.5 text-xs mb-2"
                 />
-                <div className="grid grid-cols-4 gap-2">
-                  {[
-                    { l: 'A', cls: 'bg-[#e21b3c]' },
-                    { l: 'B', cls: 'bg-[#1368ce]' },
-                    { l: 'C', cls: 'bg-[#d89e00] text-slate-950' },
-                    { l: 'D', cls: 'bg-[#26890c]' }
-                  ].map(o => (
+                {activeGameMode === 'quiz' ? (
+                  <div className="grid grid-cols-4 gap-2">
+                    {[
+                      { l: 'A', cls: 'bg-[#e21b3c]' },
+                      { l: 'B', cls: 'bg-[#1368ce]' },
+                      { l: 'C', cls: 'bg-[#d89e00] text-slate-950' },
+                      { l: 'D', cls: 'bg-[#26890c]' }
+                    ].map(o => (
+                      <button
+                        key={o.l}
+                        onClick={() => handleSimulate('comment', { nickname: simName.trim() || undefined, comment: o.l })}
+                        className={`${o.cls} py-2 rounded-lg text-xs font-black cursor-pointer`}
+                      >
+                        Chọn {o.l}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      value={simWordComment}
+                      onChange={e => setSimWordComment(e.target.value)}
+                      placeholder={activeGameMode === 'vi_to_en' ? 'Gõ từ tiếng Anh...' : 'Gõ từ khóa đáp án...'}
+                      className="flex-1 bg-[#0c0f1a] border border-slate-700 rounded-lg px-3 py-1.5 text-xs"
+                    />
                     <button
-                      key={o.l}
-                      onClick={() => handleSimulate('comment', { nickname: simName.trim() || undefined, comment: o.l })}
-                      className={`${o.cls} py-2 rounded-lg text-xs font-black cursor-pointer`}
+                      onClick={() => {
+                        if (!simWordComment.trim()) return;
+                        handleSimulate('comment', { nickname: simName.trim() || undefined, comment: simWordComment.trim() });
+                        setSimWordComment('');
+                      }}
+                      className="bg-violet-600 hover:bg-violet-500 px-3.5 py-1.5 rounded-lg text-xs font-black cursor-pointer"
                     >
-                      Chọn {o.l}
+                      Gửi đáp án
                     </button>
-                  ))}
-                </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -487,7 +654,7 @@ export default function AdminPage() {
                   <Heart className="w-3.5 h-3.5 text-rose-400" /> +25 Tim
                 </button>
                 <button onClick={() => handleSimulate('like', { likeCount: 100 })} className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  🔥 +100 Tim (50/50)
+                  🔥 +100 Tim ({activeGameMode === 'quiz' ? '50/50' : 'Mở 1 chữ'})
                 </button>
                 <button onClick={() => handleSimulate('member', { nickname: simName.trim() || undefined })} className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
                   👋 Người mới vào
@@ -496,13 +663,13 @@ export default function AdminPage() {
 
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Hoa hồng', diamondCount: 1 })} className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  <Gift className="w-3.5 h-3.5 text-pink-400" /> Hoa hồng (x2)
+                  <Gift className="w-3.5 h-3.5 text-pink-400" /> Hoa hồng ({activeGameMode === 'quiz' ? 'x2' : 'Mở 1 chữ'})
                 </button>
                 <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Gấu bông', diamondCount: 25 })} className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  🧸 Gấu (x3 +5s)
+                  🧸 Gấu ({activeGameMode === 'quiz' ? 'x3 +5s' : 'x3'})
                 </button>
                 <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Sư tử', diamondCount: 200 })} className="bg-amber-400 text-slate-950 px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer">
-                  🦁 Sư tử (x5 + Khiên)
+                  🦁 Sư tử ({activeGameMode === 'quiz' ? 'x5 + Khiên' : 'x5'})
                 </button>
               </div>
 
@@ -554,6 +721,60 @@ export default function AdminPage() {
                 </button>
               </div>
 
+              {/* Game Mode Selector */}
+              <div className="mb-4 bg-[#0c0f1a] border border-slate-800 rounded-xl p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <span className="text-xs font-extrabold text-violet-300">🎯 Chế độ chơi đang chọn</span>
+                  {modeSwitchBlocked && (
+                    <span className="text-[11px] font-bold text-amber-300">
+                      ⚠️ Đang trong trận ({game?.phase}) — hãy Về màn chờ hoặc Reset trận trước khi đổi chế độ
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {GAME_MODE_META.map(m => {
+                    const active = activeGameMode === m.id;
+                    const count = questionCountsByMode[m.id] ?? questions.filter(q => (q.type || 'quiz') === m.id).length;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        disabled={modeSwitchBlocked}
+                        onClick={() => handleSelectGameMode(m.id)}
+                        className={`text-left rounded-xl p-3 border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                          active
+                            ? 'bg-violet-600/20 border-violet-400 text-white'
+                            : 'bg-[#151929] border-slate-800 text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black">{m.label}</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            count > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                          }`}>
+                            {count} câu
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-1">{m.summary}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {activeGameMode === 'hidden_word' && (
+                  <label className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-300 font-semibold bg-[#151929] border border-slate-800 rounded-lg px-3 py-2">
+                    <span>⏱️ Tự lật mở 1 ô chữ mỗi (giây):</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={settings.hiddenRevealIntervalSec ?? 4}
+                      onChange={e => setSettings({ ...settings, hiddenRevealIntervalSec: Number(e.target.value) })}
+                      className="w-20 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2 py-1 text-slate-100 text-center font-bold"
+                    />
+                  </label>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 {[
                   ['questionDurationSec', 'Hỏi (giây)', 5, 120],
@@ -564,7 +785,7 @@ export default function AdminPage() {
                   ['spinDurationSec', 'Vòng quay chủ đề (giây, 0 = tắt)', 0, 30],
                   ['lobbyMinPlayers', 'Màn chờ: đủ người tự chạy (0 = chờ bấm)', 0, 10000],
                   ['questionsPerMatch', 'Số câu/trận', 1, 50],
-                  ['likeTarget', 'Mốc tim 50/50', 5, 100000],
+                  ['likeTarget', activeGameMode === 'quiz' ? 'Mốc tim 50/50' : 'Mốc tim mở 1 chữ', 5, 100000],
                   ['giftMediumDiamonds', 'Xu Quà vừa', 2, 10000],
                   ['giftLargeDiamonds', 'Xu Quà lớn', 5, 10000]
                 ].map(([key, label, min, max]) => (
@@ -725,111 +946,150 @@ export default function AdminPage() {
                   </button>
                 </div>
 
-                {/* Câu MC cài sẵn: chờ trận mới & nói ngẫu nhiên trong trận */}
-                <div className="mt-3 pt-3 border-t border-slate-800/80 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-cyan-300">
-                      💬 Câu MC cài sẵn (chờ trận mới &amp; nói ngẫu nhiên trong trận)
-                    </span>
-                    <button
-                      onClick={handleSaveSettings}
-                      className="inline-flex items-center gap-1 bg-violet-600 hover:bg-violet-500 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
-                    >
-                      <Save className="w-3 h-3" /> Lưu câu MC
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    Mỗi dòng là 1 câu (MC tự chọn ngẫu nhiên không lặp liên tiếp). Hỗ trợ <code>{'{match}'}</code> = số trận, <code>{'{likeTarget}'}</code> = mốc tim 50/50, <code>^</code> hô to, <code>|</code> ngắt nhịp.
-                  </p>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-slate-300 font-bold">
-                          ⏳ Câu nói lúc chờ sang trận mới ({(settings.audio.intermissionLines || []).filter(s => s.trim()).length} câu)
-                        </label>
+                {/* Câu MC cài sẵn theo từng chế độ */}
+                {(() => {
+                  const voicePack = settings.audio.modeLines?.[editingVoiceMode] || {
+                    intermissionLines: settings.audio.intermissionLines || [],
+                    randomMatchLines: settings.audio.randomMatchLines || []
+                  };
+                  const updateVoicePack = (field, nextLines) => {
+                    const nextModeLines = {
+                      ...(settings.audio.modeLines || {}),
+                      [editingVoiceMode]: {
+                        ...voicePack,
+                        [field]: nextLines
+                      }
+                    };
+                    const audioNext = {
+                      ...settings.audio,
+                      modeLines: nextModeLines
+                    };
+                    if (editingVoiceMode === 'quiz') {
+                      audioNext[field] = nextLines;
+                    }
+                    setSettings({ ...settings, audio: audioNext });
+                  };
+                  return (
+                    <div className="mt-3 pt-3 border-t border-slate-800/80 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-cyan-300">
+                          💬 Câu MC cài sẵn theo chế độ
+                        </span>
                         <button
-                          type="button"
-                          onClick={() => {
-                            const list = (settings.audio.intermissionLines || []).map(s => s.trim()).filter(Boolean);
-                            if (!list.length) return notify('Chưa có câu chờ trận mới nào', true);
-                            const sample = list[Math.floor(Math.random() * list.length)]
-                              .replace(/\{match\}/gi, String((game?.matchNumber || 1) + 1))
-                              .replace(/\{likeTarget\}/gi, String(settings.likeTarget || 100));
-                            handleSimulate('voiceTest', { text: sample });
-                          }}
-                          className="text-[11px] text-violet-300 hover:text-violet-200 font-bold cursor-pointer"
+                          onClick={handleSaveSettings}
+                          className="inline-flex items-center gap-1 bg-violet-600 hover:bg-violet-500 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
                         >
-                          🔊 Đọc thử
+                          <Save className="w-3 h-3" /> Lưu câu MC
                         </button>
                       </div>
-                      <textarea
-                        rows={5}
-                        value={(settings.audio.intermissionLines || []).join('\n')}
-                        onChange={e => setSettings({
-                          ...settings,
-                          audio: { ...settings.audio, intermissionLines: e.target.value.split('\n') }
-                        })}
-                        placeholder="Nhập mỗi câu 1 dòng..."
-                        className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 text-xs leading-relaxed resize-y"
-                      />
-                      <span className="text-[11px] text-slate-500">
-                        Đọc ngay khi vào màn chờ trận mới (nếu chờ ≥ 22 giây sẽ đọc thêm 1 câu giữa chừng).
-                      </span>
-                    </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {GAME_MODE_META.map(m => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setEditingVoiceMode(m.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
+                              editingVoiceMode === m.id
+                                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                                : 'bg-[#0c0f1a] border-slate-800 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Mỗi dòng là 1 câu (MC tự chọn ngẫu nhiên không lặp liên tiếp). Hỗ trợ <code>{'{match}'}</code> = số trận, <code>{'{likeTarget}'}</code> = mốc tim, <code>^</code> hô to, <code>|</code> ngắt nhịp.
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-slate-300 font-bold">
+                              ⏳ Câu nói lúc chờ sang trận mới ({(voicePack.intermissionLines || []).filter(s => s.trim()).length} câu)
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const list = (voicePack.intermissionLines || []).map(s => s.trim()).filter(Boolean);
+                                if (!list.length) return notify('Chưa có câu chờ trận mới nào', true);
+                                const sample = list[Math.floor(Math.random() * list.length)]
+                                  .replace(/\{match\}/gi, String((game?.matchNumber || 1) + 1))
+                                  .replace(/\{likeTarget\}/gi, String(settings.likeTarget || 100));
+                                handleSimulate('voiceTest', { text: sample });
+                              }}
+                              className="text-[11px] text-violet-300 hover:text-violet-200 font-bold cursor-pointer"
+                            >
+                              🔊 Đọc thử
+                            </button>
+                          </div>
+                          <textarea
+                            rows={5}
+                            value={(voicePack.intermissionLines || []).join('\n')}
+                            onChange={e => updateVoicePack('intermissionLines', e.target.value.split('\n'))}
+                            placeholder="Nhập mỗi câu 1 dòng..."
+                            className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 text-xs leading-relaxed resize-y"
+                          />
+                          <span className="text-[11px] text-slate-500">
+                            Đọc ngay khi vào màn chờ trận mới (nếu chờ ≥ 22 giây sẽ đọc thêm 1 câu giữa chừng).
+                          </span>
+                        </div>
 
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-slate-300 font-bold">
-                          🎲 Câu nói ngẫu nhiên trong trận ({(settings.audio.randomMatchLines || []).filter(s => s.trim()).length} câu)
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const list = (settings.audio.randomMatchLines || []).map(s => s.trim()).filter(Boolean);
-                            if (!list.length) return notify('Chưa có câu ngẫu nhiên nào', true);
-                            const sample = list[Math.floor(Math.random() * list.length)]
-                              .replace(/\{match\}/gi, String(game?.matchNumber || 1))
-                              .replace(/\{likeTarget\}/gi, String(settings.likeTarget || 100));
-                            handleSimulate('voiceTest', { text: sample });
-                          }}
-                          className="text-[11px] text-violet-300 hover:text-violet-200 font-bold cursor-pointer"
-                        >
-                          🔊 Đọc thử
-                        </button>
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-slate-300 font-bold">
+                              🎲 Câu nói ngẫu nhiên trong trận ({(voicePack.randomMatchLines || []).filter(s => s.trim()).length} câu)
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const list = (voicePack.randomMatchLines || []).map(s => s.trim()).filter(Boolean);
+                                if (!list.length) return notify('Chưa có câu ngẫu nhiên nào', true);
+                                const sample = list[Math.floor(Math.random() * list.length)]
+                                  .replace(/\{match\}/gi, String(game?.matchNumber || 1))
+                                  .replace(/\{likeTarget\}/gi, String(settings.likeTarget || 100));
+                                handleSimulate('voiceTest', { text: sample });
+                              }}
+                              className="text-[11px] text-violet-300 hover:text-violet-200 font-bold cursor-pointer"
+                            >
+                              🔊 Đọc thử
+                            </button>
+                          </div>
+                          <textarea
+                            rows={5}
+                            value={(voicePack.randomMatchLines || []).join('\n')}
+                            onChange={e => updateVoicePack('randomMatchLines', e.target.value.split('\n'))}
+                            placeholder="Nhập mỗi câu 1 dòng..."
+                            className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 text-xs leading-relaxed resize-y"
+                          />
+                          <label className="flex items-center justify-between gap-2 text-[11px] text-slate-400 font-semibold">
+                            <span>Tần suất nói trong trận (mỗi bao nhiêu câu, 0 = tắt):</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={20}
+                              value={settings.audio.randomLineEveryQuestions ?? 3}
+                              onChange={e => setSettings({
+                                ...settings,
+                                audio: { ...settings.audio, randomLineEveryQuestions: Math.max(0, Number(e.target.value) || 0) }
+                              })}
+                              className="w-16 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2 py-1 text-slate-100 text-center font-bold"
+                            />
+                          </label>
+                        </div>
                       </div>
-                      <textarea
-                        rows={5}
-                        value={(settings.audio.randomMatchLines || []).join('\n')}
-                        onChange={e => setSettings({
-                          ...settings,
-                          audio: { ...settings.audio, randomMatchLines: e.target.value.split('\n') }
-                        })}
-                        placeholder="Nhập mỗi câu 1 dòng..."
-                        className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 text-xs leading-relaxed resize-y"
-                      />
-                      <label className="flex items-center justify-between gap-2 text-[11px] text-slate-400 font-semibold">
-                        <span>Tần suất nói trong trận (mỗi bao nhiêu câu, 0 = tắt):</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={20}
-                          value={settings.audio.randomLineEveryQuestions ?? 3}
-                          onChange={e => setSettings({
-                            ...settings,
-                            audio: { ...settings.audio, randomLineEveryQuestions: Math.max(0, Number(e.target.value) || 0) }
-                          })}
-                          className="w-16 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2 py-1 text-slate-100 text-center font-bold"
-                        />
-                      </label>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               <div className="mt-4 pt-4 border-t border-slate-800">
-                <div className="text-xs font-bold text-slate-300 mb-2">Chủ đề đang bật (không chọn = chơi tất cả):</div>
+                <div className="text-xs font-bold text-slate-300 mb-2">
+                  Chủ đề đang bật cho chế độ hiện tại (không chọn = chơi tất cả):
+                </div>
                 <div className="flex flex-wrap gap-2">
-                  {categories.map(cat => {
+                  {activeModeCategories.length === 0 ? (
+                    <span className="text-xs text-amber-300">Chưa có chủ đề nào cho chế độ này — hãy thêm câu hỏi hoặc bấm Nạp bộ mẫu bên dưới.</span>
+                  ) : activeModeCategories.map(cat => {
                     const checked = (settings.enabledCategories || []).includes(cat);
                     return (
                       <label key={cat} className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs border cursor-pointer ${
@@ -856,7 +1116,51 @@ export default function AdminPage() {
 
           {/* 5. Question Bank */}
           <div className="bg-[#151929] border border-slate-800 rounded-2xl p-5">
-            <h2 className="font-extrabold text-sm mb-3">5. Kho Câu Hỏi Nội Bộ ({questions.length} câu)</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 className="font-extrabold text-sm">5. Kho Câu Hỏi Nội Bộ ({questions.length} câu)</h2>
+              <button
+                type="button"
+                onClick={() => handleSeedStarter(questionModeFilter)}
+                className="inline-flex items-center gap-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                ✨ Nạp bộ mẫu {questionModeFilter !== 'all' && questionModeFilter !== 'quiz' ? `(${questionModeFilter})` : '(3 chế độ mới)'}
+              </button>
+            </div>
+
+            {/* Mode filter tabs */}
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              <button
+                type="button"
+                onClick={() => setQuestionModeFilter('all')}
+                className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer border ${
+                  questionModeFilter === 'all'
+                    ? 'bg-violet-600/30 border-violet-400 text-white'
+                    : 'bg-[#0c0f1a] border-slate-800 text-slate-400'
+                }`}
+              >
+                Tất cả ({questions.length})
+              </button>
+              {GAME_MODE_META.map(m => {
+                const cnt = questionCountsByMode[m.id] ?? questions.filter(q => (q.type || 'quiz') === m.id).length;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setQuestionModeFilter(m.id);
+                      setNewQ(makeEmptyQuestion(m.id, newQ.category));
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer border ${
+                      questionModeFilter === m.id
+                        ? 'bg-violet-600/30 border-violet-400 text-white'
+                        : 'bg-[#0c0f1a] border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {m.badge} ({cnt})
+                  </button>
+                );
+              })}
+            </div>
 
             {/* Add Question */}
             <details className="bg-[#101423] border border-slate-800 rounded-xl mb-2.5">
@@ -865,27 +1169,53 @@ export default function AdminPage() {
               </summary>
               <div className="px-3.5 pb-3.5 space-y-2 text-xs">
                 <div className="grid grid-cols-2 gap-2">
-                  <input value={newQ.category} onChange={e => setNewQ({ ...newQ, category: e.target.value })} placeholder="Chủ đề" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
-                  <select value={newQ.correctIndex} onChange={e => setNewQ({ ...newQ, correctIndex: Number(e.target.value) })} className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5">
-                    {LETTERS.map((l, i) => <option key={l} value={i}>Đáp án đúng: {l}</option>)}
+                  <select
+                    value={newQ.type}
+                    onChange={e => setNewQ(makeEmptyQuestion(e.target.value, newQ.category))}
+                    className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5"
+                  >
+                    {GAME_MODE_META.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
                   </select>
+                  <input value={newQ.category} onChange={e => setNewQ({ ...newQ, category: e.target.value })} placeholder="Chủ đề" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
                 </div>
-                <input value={newQ.question} onChange={e => setNewQ({ ...newQ, question: e.target.value })} placeholder="Nội dung câu hỏi..." className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
-                <div className="grid grid-cols-2 gap-2">
-                  {[0, 1, 2, 3].map(i => (
-                    <input
-                      key={i}
-                      value={newQ.options[i]}
-                      onChange={e => {
-                        const opts = [...newQ.options];
-                        opts[i] = e.target.value;
-                        setNewQ({ ...newQ, options: opts });
-                      }}
-                      placeholder={`Đáp án ${LETTERS[i]}`}
-                      className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5"
-                    />
-                  ))}
-                </div>
+
+                {newQ.type === 'quiz' ? (
+                  <>
+                    <select value={newQ.correctIndex} onChange={e => setNewQ({ ...newQ, correctIndex: Number(e.target.value) })} className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5">
+                      {LETTERS.map((l, i) => <option key={l} value={i}>Đáp án đúng: {l}</option>)}
+                    </select>
+                    <input value={newQ.question} onChange={e => setNewQ({ ...newQ, question: e.target.value })} placeholder="Nội dung câu hỏi..." className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
+                    <div className="grid grid-cols-2 gap-2">
+                      {[0, 1, 2, 3].map(i => (
+                        <input
+                          key={i}
+                          value={newQ.options[i]}
+                          onChange={e => {
+                            const opts = [...newQ.options];
+                            opts[i] = e.target.value;
+                            setNewQ({ ...newQ, options: opts });
+                          }}
+                          placeholder={`Đáp án ${LETTERS[i]}`}
+                          className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5"
+                        />
+                      ))}
+                    </div>
+                  </>
+                ) : newQ.type === 'vi_to_en' ? (
+                  <>
+                    <div className="grid grid-cols-3 gap-2">
+                      <input value={newQ.promptVi} onChange={e => setNewQ({ ...newQ, promptVi: e.target.value })} placeholder="Từ tiếng Việt (VD: Kiên nhẫn)" className="col-span-2 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
+                      <input value={newQ.partOfSpeech} onChange={e => setNewQ({ ...newQ, partOfSpeech: e.target.value })} placeholder="Từ loại (adj/n)" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
+                    </div>
+                    <input value={newQ.acceptedAnswersText} onChange={e => setNewQ({ ...newQ, acceptedAnswersText: e.target.value })} placeholder="Các đáp án tiếng Anh chấp nhận, ngăn cách bởi dấu phẩy hoặc | (VD: patient, patience)" className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
+                  </>
+                ) : (
+                  <>
+                    <input value={newQ.answer} onChange={e => setNewQ({ ...newQ, answer: e.target.value })} placeholder="Từ khóa đáp án (2–40 ký tự, VD: HẢI CẨU)" className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
+                    <input value={newQ.hint} onChange={e => setNewQ({ ...newQ, hint: e.target.value })} placeholder="Gợi ý ngắn (không bắt buộc)..." className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
+                  </>
+                )}
+
                 <button onClick={handleAddQuestion} className="bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 rounded-lg font-bold cursor-pointer">
                   Thêm vào kho
                 </button>
@@ -917,11 +1247,16 @@ export default function AdminPage() {
                     className="text-slate-300"
                   />
                 </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  CSV hỗ trợ: <code>type,category,answer,hint</code> (word_scramble / hidden_word) •{' '}
+                  <code>type,category,promptVi,partOfSpeech,acceptedAnswers</code> (ngăn bằng <code>|</code>) •{' '}
+                  hoặc <code>category,question,optionA,optionB,optionC,optionD,correct</code> (quiz).
+                </p>
                 <textarea
                   rows={3}
                   value={importText}
                   onChange={e => setImportText(e.target.value)}
-                  placeholder="category,question,optionA,optionB,optionC,optionD,correct"
+                  placeholder="type,category,answer,hint&#10;word_scramble,Động vật,HẢI CẨU,Sống ở biển lạnh"
                   className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg p-2 font-mono"
                 />
                 <button onClick={handleImport} className="bg-violet-600 hover:bg-violet-500 px-3.5 py-1.5 rounded-lg font-bold cursor-pointer">
@@ -937,36 +1272,70 @@ export default function AdminPage() {
               <input
                 value={searchQ}
                 onChange={e => setSearchQ(e.target.value)}
-                placeholder="Tìm kiếm câu hỏi hoặc chủ đề..."
+                placeholder="Tìm kiếm câu hỏi, từ khóa hoặc chủ đề..."
                 className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg pl-9 pr-3 py-2 text-xs"
               />
             </div>
 
             {/* List */}
             <div className="max-h-[340px] overflow-y-auto space-y-2 pr-1">
-              {filteredQuestions.slice(0, 120).map(q => (
-                <div key={q.id} className="bg-[#101423] border border-slate-800 rounded-xl p-3 flex justify-between gap-3 items-start">
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold text-violet-400">{q.category} • {q.id}</div>
-                    <div className="text-xs font-bold mt-0.5">{q.question}</div>
-                    <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                      {q.options.map((opt, idx) => (
-                        <span key={idx} className={idx === q.correctIndex ? 'text-emerald-400 font-bold' : ''}>
-                          {LETTERS[idx]}. {opt}
-                        </span>
-                      ))}
+              {filteredQuestions.slice(0, 120).map(q => {
+                const qType = q.type || 'quiz';
+                return (
+                  <div key={q.id} className="bg-[#101423] border border-slate-800 rounded-xl p-3 flex justify-between gap-3 items-start">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-violet-400 flex items-center gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">{qType}</span>
+                        <span>{q.category} • {q.id}</span>
+                      </div>
+                      {qType === 'quiz' ? (
+                        <>
+                          <div className="text-xs font-bold mt-0.5">{q.question}</div>
+                          <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                            {(q.options || []).map((opt, idx) => (
+                              <span key={idx} className={idx === q.correctIndex ? 'text-emerald-400 font-bold' : ''}>
+                                {LETTERS[idx]}. {opt}
+                              </span>
+                            ))}
+                          </div>
+                        </>
+                      ) : qType === 'vi_to_en' ? (
+                        <>
+                          <div className="text-xs font-bold mt-0.5">
+                            {q.promptVi} {q.partOfSpeech ? <span className="text-slate-400">({q.partOfSpeech})</span> : null}
+                          </div>
+                          <div className="text-[11px] text-emerald-400 font-bold mt-1">
+                            → {(q.acceptedAnswers || []).join(' | ')}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-xs font-bold text-emerald-400 mt-0.5">{q.answer}</div>
+                          {q.hint && <div className="text-[11px] text-slate-400 mt-0.5">Gợi ý: {q.hint}</div>}
+                        </>
+                      )}
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button
+                        onClick={() => setEditingQ({
+                          ...makeEmptyQuestion(qType, q.category),
+                          ...q,
+                          type: qType,
+                          options: q.options ? [...q.options] : ['', '', '', ''],
+                          acceptedAnswersText: (q.acceptedAnswers || []).join(', ')
+                        })}
+                        className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg cursor-pointer"
+                        title="Sửa"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-cyan-400" />
+                      </button>
+                      <button onClick={() => handleDeleteQuestion(q.id)} className="p-1.5 bg-rose-600/80 hover:bg-rose-600 rounded-lg cursor-pointer" title="Xóa">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex gap-1.5 shrink-0">
-                    <button onClick={() => setEditingQ({ ...q, options: [...q.options] })} className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg cursor-pointer" title="Sửa">
-                      <Edit3 className="w-3.5 h-3.5 text-cyan-400" />
-                    </button>
-                    <button onClick={() => handleDeleteQuestion(q.id)} className="p-1.5 bg-rose-600/80 hover:bg-rose-600 rounded-lg cursor-pointer" title="Xóa">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -976,28 +1345,52 @@ export default function AdminPage() {
       {editingQ && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-[#151929] border border-slate-700 rounded-2xl p-5 w-full max-w-lg space-y-3 text-xs">
-            <h3 className="text-sm font-black">✏️ Sửa câu hỏi ({editingQ.id})</h3>
+            <h3 className="text-sm font-black">✏️ Sửa câu hỏi ({editingQ.id} · {editingQ.type || 'quiz'})</h3>
             <div className="grid grid-cols-2 gap-2">
-              <input value={editingQ.category} onChange={e => setEditingQ({ ...editingQ, category: e.target.value })} className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
-              <select value={editingQ.correctIndex} onChange={e => setEditingQ({ ...editingQ, correctIndex: Number(e.target.value) })} className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2">
-                {LETTERS.map((l, i) => <option key={l} value={i}>Đáp án đúng: {l}</option>)}
-              </select>
+              <input value={editingQ.category} onChange={e => setEditingQ({ ...editingQ, category: e.target.value })} placeholder="Chủ đề" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
+              {(editingQ.type || 'quiz') === 'quiz' && (
+                <select value={editingQ.correctIndex} onChange={e => setEditingQ({ ...editingQ, correctIndex: Number(e.target.value) })} className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2">
+                  {LETTERS.map((l, i) => <option key={l} value={i}>Đáp án đúng: {l}</option>)}
+                </select>
+              )}
             </div>
-            <input value={editingQ.question} onChange={e => setEditingQ({ ...editingQ, question: e.target.value })} className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
-            <div className="grid grid-cols-2 gap-2">
-              {[0, 1, 2, 3].map(i => (
+            {(editingQ.type || 'quiz') === 'quiz' ? (
+              <>
+                <input value={editingQ.question} onChange={e => setEditingQ({ ...editingQ, question: e.target.value })} className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
+                <div className="grid grid-cols-2 gap-2">
+                  {[0, 1, 2, 3].map(i => (
+                    <input
+                      key={i}
+                      value={editingQ.options[i]}
+                      onChange={e => {
+                        const opts = [...editingQ.options];
+                        opts[i] = e.target.value;
+                        setEditingQ({ ...editingQ, options: opts });
+                      }}
+                      className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2"
+                    />
+                  ))}
+                </div>
+              </>
+            ) : editingQ.type === 'vi_to_en' ? (
+              <>
+                <div className="grid grid-cols-3 gap-2">
+                  <input value={editingQ.promptVi} onChange={e => setEditingQ({ ...editingQ, promptVi: e.target.value })} placeholder="Từ tiếng Việt" className="col-span-2 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
+                  <input value={editingQ.partOfSpeech} onChange={e => setEditingQ({ ...editingQ, partOfSpeech: e.target.value })} placeholder="Từ loại" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
+                </div>
                 <input
-                  key={i}
-                  value={editingQ.options[i]}
-                  onChange={e => {
-                    const opts = [...editingQ.options];
-                    opts[i] = e.target.value;
-                    setEditingQ({ ...editingQ, options: opts });
-                  }}
-                  className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2"
+                  value={editingQ.acceptedAnswersText}
+                  onChange={e => setEditingQ({ ...editingQ, acceptedAnswersText: e.target.value, acceptedAnswers: undefined })}
+                  placeholder="Các đáp án tiếng Anh (cách nhau bằng dấu phẩy)"
+                  className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2"
                 />
-              ))}
-            </div>
+              </>
+            ) : (
+              <>
+                <input value={editingQ.answer} onChange={e => setEditingQ({ ...editingQ, answer: e.target.value })} placeholder="Từ khóa đáp án" className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
+                <input value={editingQ.hint} onChange={e => setEditingQ({ ...editingQ, hint: e.target.value })} placeholder="Gợi ý" className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
+              </>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <button onClick={() => setEditingQ(null)} className="bg-slate-700 px-4 py-2 rounded-lg font-bold cursor-pointer">Hủy</button>
               <button onClick={handleSaveEdit} className="bg-violet-600 px-4 py-2 rounded-lg font-bold cursor-pointer">Lưu thay đổi</button>
