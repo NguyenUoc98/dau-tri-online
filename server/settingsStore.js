@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export const GAME_MODES = Object.freeze(['quiz', 'word_scramble', 'vi_to_en', 'hidden_word']);
+
 export const DEFAULT_INTERMISSION_LINES = Object.freeze([
   'Nghỉ giải lao ít giây nhé cả nhà! Trận số {match} sắp bắt đầu, điểm số đã được làm mới cho tất cả mọi người!',
   'Chuẩn bị bước vào trận số {match} nào! Ai cũng có cơ hội bứt phá lên top một ở ván mới này!',
@@ -18,7 +20,55 @@ export const DEFAULT_RANDOM_MATCH_LINES = Object.freeze([
   'Ai đang đứng top đầu giữ phong độ nào, các bạn phía sau hoàn toàn có thể lội ngược dòng bất cứ lúc nào!'
 ]);
 
+export const DEFAULT_MODE_VOICE_LINES = Object.freeze({
+  quiz: Object.freeze({
+    intermissionLines: DEFAULT_INTERMISSION_LINES,
+    randomMatchLines: DEFAULT_RANDOM_MATCH_LINES
+  }),
+  word_scramble: Object.freeze({
+    intermissionLines: Object.freeze([
+      'Nghỉ giải lao ít giây nhé cả nhà! Trận ghép chữ số {match} sắp bắt đầu, điểm số đã làm mới cho tất cả mọi người!',
+      'Chuẩn bị bước vào ván sắp xếp từ số {match} nào! Ai tinh mắt ghép chuẩn sẽ bứt phá lên top một ngay!',
+      'Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để không bỏ lỡ các ván giải mã từ thú vị tiếp theo!'
+    ]),
+    randomMatchLines: Object.freeze([
+      'Nhìn kỹ các chữ cái đang xáo trộn và gõ đáp án chuẩn nhé cả nhà, trả lời càng nhanh điểm càng cao!',
+      'Mỗi người chỉ có một lượt chốt đáp án cho mỗi câu thôi nhé, suy nghĩ thật kỹ rồi hãy bình luận!',
+      'Cả phòng cùng thả tim đều tay để khóa sẵn một chữ cái đúng vào đúng vị trí nhé!',
+      'Trả lời đúng liên tiếp sẽ tích chuỗi thắng, cộng thưởng thêm tới phần trăm điểm cực hấp dẫn đấy!'
+    ])
+  }),
+  vi_to_en: Object.freeze({
+    intermissionLines: Object.freeze([
+      'Nghỉ giải lao ít giây nhé cả nhà! Trận dịch Việt sang Anh số {match} sắp bắt đầu, điểm đã về không cho tất cả!',
+      'Chuẩn bị bước vào trận đấu từ vựng tiếng Anh số {match} nào! Rất nhiều từ đồng nghĩa được chấp nhận nhé!',
+      'Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng luyện phản xạ tiếng Anh mỗi ngày!'
+    ]),
+    randomMatchLines: Object.freeze([
+      'Hãy gõ từ tiếng Anh tương ứng vào phần bình luận nhé cả nhà, mọi từ đồng nghĩa chuẩn đều được tính điểm!',
+      'Mỗi người chỉ có một lượt trả lời mỗi câu thôi nhé, kiểm tra chính tả thật kỹ trước khi gửi nha!',
+      'Cả phòng cùng thả tim để mở chữ cái đầu của một đáp án gợi ý tham khảo nhé!',
+      'Trả lời đúng nhanh và giữ chuỗi thắng liên tiếp để bứt phá lên dẫn đầu bảng xếp hạng nào!'
+    ])
+  }),
+  hidden_word: Object.freeze({
+    intermissionLines: Object.freeze([
+      'Nghỉ giải lao ít giây nhé cả nhà! Trận lật ô chữ số {match} sắp bắt đầu, cơ hội chia đều cho tất cả!',
+      'Chuẩn bị bước vào ván đoán từ ẩn số {match} nào! Ô chữ sẽ tự mở dần theo thời gian đấy!',
+      'Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng tham gia lật ô chữ vui nhộn mỗi ngày!'
+    ]),
+    randomMatchLines: Object.freeze([
+      'Các ô chữ đang dần hé lộ, ai đoán ra đáp án thì bình luận ngay để giành điểm tốc độ tối đa nhé!',
+      'Mỗi bạn chỉ được chốt đáp án một lần mỗi câu thôi nhé, đoán chắc rồi hãy bình luận nha!',
+      'Cả phòng cùng thả tim đều tay để lật mở thêm một ký tự bí mật trên bảng chữ nào!',
+      'Ai đang giữ chuỗi thắng đừng để đứt mạch nhé, cơ hội lội ngược dòng luôn rộng mở!'
+    ])
+  })
+});
+
 export const DEFAULT_SETTINGS = Object.freeze({
+  gameMode: 'quiz',
+  hiddenRevealIntervalSec: 4,
   questionDurationSec: 20,
   revealDurationSec: 5,
   leaderboardDurationSec: 6,
@@ -50,6 +100,24 @@ export const DEFAULT_SETTINGS = Object.freeze({
     joinCooldownSec: 8,
     intermissionLines: [...DEFAULT_INTERMISSION_LINES],
     randomMatchLines: [...DEFAULT_RANDOM_MATCH_LINES],
+    modeLines: {
+      quiz: {
+        intermissionLines: [...DEFAULT_MODE_VOICE_LINES.quiz.intermissionLines],
+        randomMatchLines: [...DEFAULT_MODE_VOICE_LINES.quiz.randomMatchLines]
+      },
+      word_scramble: {
+        intermissionLines: [...DEFAULT_MODE_VOICE_LINES.word_scramble.intermissionLines],
+        randomMatchLines: [...DEFAULT_MODE_VOICE_LINES.word_scramble.randomMatchLines]
+      },
+      vi_to_en: {
+        intermissionLines: [...DEFAULT_MODE_VOICE_LINES.vi_to_en.intermissionLines],
+        randomMatchLines: [...DEFAULT_MODE_VOICE_LINES.vi_to_en.randomMatchLines]
+      },
+      hidden_word: {
+        intermissionLines: [...DEFAULT_MODE_VOICE_LINES.hidden_word.intermissionLines],
+        randomMatchLines: [...DEFAULT_MODE_VOICE_LINES.hidden_word.randomMatchLines]
+      }
+    },
     randomLineEveryQuestions: 3
   }
 });
@@ -69,9 +137,32 @@ function normalizeLineList(raw, fallback) {
     .map((s) => s.slice(0, 300));
 }
 
+function normalizeModeLines(audioRaw = {}) {
+  const rawModeLines = audioRaw.modeLines && typeof audioRaw.modeLines === 'object' ? audioRaw.modeLines : {};
+  const result = {};
+  for (const mode of GAME_MODES) {
+    const defaults = DEFAULT_MODE_VOICE_LINES[mode];
+    const modeEntry = rawModeLines[mode] && typeof rawModeLines[mode] === 'object' ? rawModeLines[mode] : {};
+    const intermissionRaw = mode === 'quiz'
+      ? (modeEntry.intermissionLines ?? audioRaw.intermissionLines)
+      : modeEntry.intermissionLines;
+    const randomRaw = mode === 'quiz'
+      ? (modeEntry.randomMatchLines ?? audioRaw.randomMatchLines)
+      : modeEntry.randomMatchLines;
+    result[mode] = {
+      intermissionLines: normalizeLineList(intermissionRaw, defaults.intermissionLines),
+      randomMatchLines: normalizeLineList(randomRaw, defaults.randomMatchLines)
+    };
+  }
+  return result;
+}
+
 function normalizeSettings(raw = {}) {
   const audioRaw = raw.audio || {};
+  const modeLines = normalizeModeLines(audioRaw);
   return {
+    gameMode: GAME_MODES.includes(raw.gameMode) ? raw.gameMode : DEFAULT_SETTINGS.gameMode,
+    hiddenRevealIntervalSec: Math.round(clampNumber(raw.hiddenRevealIntervalSec, 1, 30, DEFAULT_SETTINGS.hiddenRevealIntervalSec)),
     questionDurationSec: Math.round(clampNumber(raw.questionDurationSec, 5, 120, DEFAULT_SETTINGS.questionDurationSec)),
     revealDurationSec: Math.round(clampNumber(raw.revealDurationSec, 2, 30, DEFAULT_SETTINGS.revealDurationSec)),
     leaderboardDurationSec: Math.round(clampNumber(raw.leaderboardDurationSec, 2, 30, DEFAULT_SETTINGS.leaderboardDurationSec)),
@@ -107,8 +198,9 @@ function normalizeSettings(raw = {}) {
         ? audioRaw.ttsPitch.trim()
         : DEFAULT_SETTINGS.audio.ttsPitch,
       joinCooldownSec: Math.round(clampNumber(audioRaw.joinCooldownSec, 2, 60, DEFAULT_SETTINGS.audio.joinCooldownSec)),
-      intermissionLines: normalizeLineList(audioRaw.intermissionLines, DEFAULT_INTERMISSION_LINES),
-      randomMatchLines: normalizeLineList(audioRaw.randomMatchLines, DEFAULT_RANDOM_MATCH_LINES),
+      intermissionLines: [...modeLines.quiz.intermissionLines],
+      randomMatchLines: [...modeLines.quiz.randomMatchLines],
+      modeLines,
       randomLineEveryQuestions: Math.round(clampNumber(audioRaw.randomLineEveryQuestions, 0, 20, DEFAULT_SETTINGS.audio.randomLineEveryQuestions))
     }
   };
@@ -144,12 +236,29 @@ export class SettingsStore {
   }
 
   update(partial = {}) {
+    const partialAudio = partial.audio || {};
+    const mergedModeLines = {};
+    const existingModeLines = this.settings.audio?.modeLines || {};
+    const partialModeLines = partialAudio.modeLines && typeof partialAudio.modeLines === 'object' ? partialAudio.modeLines : {};
+    for (const mode of GAME_MODES) {
+      mergedModeLines[mode] = {
+        ...(existingModeLines[mode] || {}),
+        ...(partialModeLines[mode] && typeof partialModeLines[mode] === 'object' ? partialModeLines[mode] : {})
+      };
+    }
+    if (partialAudio.intermissionLines !== undefined && !partialModeLines.quiz?.intermissionLines) {
+      mergedModeLines.quiz.intermissionLines = partialAudio.intermissionLines;
+    }
+    if (partialAudio.randomMatchLines !== undefined && !partialModeLines.quiz?.randomMatchLines) {
+      mergedModeLines.quiz.randomMatchLines = partialAudio.randomMatchLines;
+    }
     const merged = {
       ...this.settings,
       ...partial,
       audio: {
         ...this.settings.audio,
-        ...(partial.audio || {})
+        ...partialAudio,
+        modeLines: mergedModeLines
       }
     };
     this.settings = normalizeSettings(merged);

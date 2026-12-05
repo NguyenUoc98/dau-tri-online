@@ -27,6 +27,40 @@ export function buildRevealLine(letter, correctText) {
   return pickVariant('reveal', templates);
 }
 
+export function buildWordRevealLine(gameMode, correctText) {
+  const label = gameMode === 'vi_to_en'
+    ? 'Đáp án tiếng Anh chuẩn'
+    : gameMode === 'hidden_word'
+      ? 'Ô chữ bí mật'
+      : 'Từ khóa chính xác';
+  const templates = [
+    `Hết giờ rồi! ${label} là ${correctText}.`,
+    `Đáp án đúng của câu này là ${correctText}!`,
+    `Xin chúc mừng những bạn đã đoán đúng ${correctText}.`,
+    `Từ khóa vừa được mở ra là ${correctText}!`
+  ];
+  return pickVariant(`word_reveal_${gameMode || 'word'}`, templates);
+}
+
+export function buildLetterRevealLine(gameMode) {
+  if (gameMode === 'vi_to_en') {
+    return pickVariant('letter_reveal_vi_to_en', [
+      '^Một chữ cái gợi ý cho đáp án tham khảo vừa được mở ra!',
+      '^Tuyệt vời! Thêm một chữ cái gợi ý đã xuất hiện trên màn hình!'
+    ]);
+  }
+  if (gameMode === 'word_scramble') {
+    return pickVariant('letter_reveal_scramble', [
+      '^Một chữ cái đã được khóa đúng vào vị trí đáp án!',
+      '^Tuyệt vời! Thêm một chữ cái vừa vào đúng ô rồi nhé!'
+    ]);
+  }
+  return pickVariant('letter_reveal_hidden', [
+    '^Một chữ cái gợi ý vừa được lật mở!',
+    '^Tuyệt vời! Một ô chữ bí mật vừa hiện ra trên màn hình!'
+  ]);
+}
+
 function multiplierLabel(mult) {
   if (mult === 2) return 'nhân đôi điểm';
   if (mult === 3) return 'nhân ba điểm';
