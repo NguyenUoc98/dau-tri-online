@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { QuestionStore, validateQuestion, parseCsvQuestions } from '../server/questionStore.js';
+import { getStarterQuestions } from '../server/starterQuestions.js';
 import { SettingsStore } from '../server/settingsStore.js';
 
 function createTempDir() {
@@ -119,5 +120,108 @@ test('built-in data/questions.json contains at least 100 valid Vietnamese questi
   for (const q of all) {
     const check = validateQuestion(q);
     assert.equal(check.ok, true, `Invalid question ${q.id}: ${check.error}`);
+  }
+});
+
+test('validateQuestion supports word_scramble, vi_to_en, hidden_word and defaults missing type to quiz', () => {
+  const quiz = validateQuestion({
+    category: 'Chung',
+    question: '1 + 1 = ?',
+    options: ['1', '2', '3', '4'],
+    correctIndex: 1
+  });
+  assert.equal(quiz.ok, true);
+  assert.equal(quiz.value.type, 'quiz');
+
+  const ws = validateQuestion({
+    type: 'word_scramble',
+    category: 'Động vật',
+    answer: 'HẢI CẨU',
+    hint: 'Sống ở biển lạnh'
+  });
+  assert.equal(ws.ok, true);
+  assert.equal(ws.value.type, 'word_scramble');
+  assert.equal(ws.value.answer, 'HẢI CẨU');
+
+  assert.equal(validateQuestion({ type: 'word_scramble', answer: '   ' }).ok, false);
+  assert.equal(validateQuestion({ type: 'word_scramble', answer: 'A' }).ok, false);
+
+  const ve = validateQuestion({
+    type: 'vi_to_en',
+    category: 'Giao tiếp',
+    promptVi: 'Kiên nhẫn',
+    partOfSpeech: 'adj/n',
+    acceptedAnswers: ['patient', 'patience', 'patient']
+  });
+  assert.equal(ve.ok, true);
+  assert.deepEqual(ve.value.acceptedAnswers, ['patient', 'patience']);
+  assert.equal(validateQuestion({ type: 'vi_to_en', promptVi: 'Xin chào', acceptedAnswers: [] }).ok, false);
+  assert.equal(validateQuestion({ type: 'vi_to_en', promptVi: '', acceptedAnswers: ['hello'] }).ok, false);
+
+  const hw = validateQuestion({
+    type: 'hidden_word',
+    category: 'Ẩm thực',
+    answer: 'PHỞ BÒ',
+    hint: 'Món nước nổi tiếng'
+  });
+  assert.equal(hw.ok, true);
+  assert.equal(hw.value.type, 'hidden_word');
+});
+
+test('QuestionStore filters categories and nextQuestion strictly by gameMode without falling back to quiz', () => {
+  const dir = createTempDir();
+  const file = path.join(dir, 'questions.json');
+  const initial = [
+    { id: 'q-1', category: 'QuizCat', question: 'Q1?', options: ['1', '2', '3', '4'], correctIndex: 0 },
+    { id: 'ws-1', type: 'word_scramble', category: 'Animal', answer: 'HẢI CẨU', hint: 'Biển' },
+    { id: 've-1', type: 'vi_to_en', category: 'Vocab', promptVi: 'Kiên nhẫn', acceptedAnswers: ['patient', 'patience'] }
+  ];
+  fs.writeFileSync(file, JSON.stringify(initial, null, 2));
+
+  const store = new QuestionStore(file);
+  assert.deepEqual(store.getCategories('quiz'), ['QuizCat']);
+  assert.deepEqual(store.getCategories('word_scramble'), ['Animal']);
+  assert.deepEqual(store.getCategories('hidden_word'), []);
+
+  const pickedWs = store.nextQuestion([], null, null, 'word_scramble');
+  assert.equal(pickedWs.id, 'ws-1');
+  const pickedHw = store.nextQuestion([], null, null, 'hidden_word');
+  assert.equal(pickedHw, null);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('parseCsvQuestions parses word_scramble, vi_to_en, hidden_word, and quiz rows', () => {
+  const csv = [
+    'type,category,answer,hint',
+    'word_scramble,Động vật,HẢI CẨU,Sống ở biển lạnh',
+    'hidden_word,Ẩm thực,PHỞ BÒ,Món nước nổi tiếng'
+  ].join('\n');
+  const res1 = parseCsvQuestions(csv);
+  assert.equal(res1.valid.length, 2);
+  assert.equal(res1.valid[0].type, 'word_scramble');
+  assert.equal(res1.valid[0].answer, 'HẢI CẨU');
+  assert.equal(res1.valid[1].type, 'hidden_word');
+
+  const csvTranslate = [
+    'type,category,promptVi,partOfSpeech,acceptedAnswers',
+    'vi_to_en,Giao tiếp,Kiên nhẫn,adj/n,patient|patience',
+    'vi_to_en,Giao tiếp,Thiếu đáp án,n,'
+  ].join('\n');
+  const res2 = parseCsvQuestions(csvTranslate);
+  assert.equal(res2.valid.length, 1);
+  assert.equal(res2.errors.length, 1);
+  assert.deepEqual(res2.valid[0].acceptedAnswers, ['patient', 'patience']);
+});
+
+test('getStarterQuestions returns valid non-empty starter packs for all 3 new modes', () => {
+  for (const mode of ['word_scramble', 'vi_to_en', 'hidden_word']) {
+    const items = getStarterQuestions(mode);
+    assert.ok(items.length >= 10, `Expected >= 10 starter questions for ${mode}`);
+    for (const item of items) {
+      const check = validateQuestion(item);
+      assert.equal(check.ok, true, `Invalid starter ${mode}: ${check.error}`);
+      assert.equal(check.value.type, mode);
+    }
   }
 });
