@@ -759,3 +759,174 @@ test('LEADERBOARD voice commentary calls out rank overtakes, jumps, and score mu
     cleanup();
   }
 });
+
+test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and applies unbundled 1-to-1 gifts + queued reveals', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-ws-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'ws-1', type: 'word_scramble', category: 'Động vật', answer: 'CÁ HEO', hint: 'Thú biển' },
+    { id: 'ws-2', type: 'word_scramble', category: 'Ẩm thực', answer: 'PHỞ BÒ', hint: 'Món nước' }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({
+    gameMode: 'word_scramble',
+    lobbyEnabled: false,
+    spinDurationSec: 0,
+    questionDurationSec: 20,
+    revealDurationSec: 5,
+    leaderboardDurationSec: 6,
+    podiumDurationSec: 10,
+    intermissionDurationSec: 5,
+    questionsPerMatch: 2,
+    likeTarget: 50,
+    giftMediumDiamonds: 10,
+    giftLargeDiamonds: 100
+  });
+  let now = 1_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+  const advance = (ms) => { now += ms; engine.tick(); };
+
+  try {
+    engine.start();
+    assert.equal(engine.phase, 'QUESTION');
+    const pubQ = engine.getPublicState();
+    assert.equal(pubQ.gameMode, 'word_scramble');
+    assert.equal('answer' in pubQ.question, false);
+    assert.ok(Array.isArray(pubQ.modeState.scrambledChars));
+
+    // Emoji-only / punctuation comment does NOT lock player out
+    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: '🔥🔥 ...' }), false);
+    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: 'wrong guess' }), true);
+    // Second comment (even correct) is ignored because first non-empty comment locked u1
+    const correctAnswer = engine.currentQuestion.answer;
+    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: correctAnswer }), false);
+
+    // u2 gets Medium gift -> x3 points ONLY (no +5s time extension!)
+    const endBefore = engine.phaseEndsAt;
+    engine.handleGift({ userId: 'u2', nickname: 'Bình', giftName: 'Gấu', diamondCount: 15, repeatCount: 1 });
+    assert.equal(engine.phaseEndsAt, endBefore);
+    assert.equal(engine.getActiveMultiplier('u2'), 3);
+
+    // u3 gets Large gift -> x5 points ONLY (no streakShield!)
+    engine.handleGift({ userId: 'u3', nickname: 'Chi', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
+    assert.equal(engine.getActiveMultiplier('u3'), 5);
+    assert.equal(engine.players.get('u3').streakShields, 0);
+
+    // u4 gets Small gift -> reveals 1 char immediately (NO x2 points)
+    const beforeRevealed = engine.modeState.revealedCount;
+    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    assert.equal(engine.getActiveMultiplier('u4'), 1);
+    assert.equal(engine.modeState.revealedCount, beforeRevealed + 1);
+
+    // Like target hits -> reveals 1 more char once
+    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 60 });
+    assert.equal(engine.modeState.revealedCount, beforeRevealed + 2);
+
+    // u2 answers correctly
+    assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: correctAnswer }), true);
+
+    advance(20_000); // REVEAL
+    assert.equal(engine.phase, 'REVEAL');
+    assert.equal(engine.players.get('u1').score, 0);
+    assert.equal(engine.players.get('u2').score, 3000);
+    assert.equal(engine.getPublicState().question.answer, correctAnswer);
+
+    // Small gift sent during REVEAL queues into pendingLetterReveals for next question
+    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    assert.equal(engine.pendingLetterReveals, 1);
+    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    assert.equal(engine.pendingLetterReveals, 2);
+
+    advance(5_000); // LEADERBOARD
+    advance(6_000); // QUESTION 2 -> queued reveals applied, capped leaving >= 1 unrevealed
+    assert.equal(engine.phase, 'QUESTION');
+    assert.equal(engine.pendingLetterReveals, 0);
+    assert.equal(engine.modeState.revealedCount, 2);
+    assert.ok(engine.modeState.answerSlots.filter(s => !s.isSpace && !s.locked).length >= 1);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('vi_to_en accepts any synonym without showing upfront blank boxes and reveals sampleHint only on helper trigger', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-ve-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 've-1', type: 'vi_to_en', category: 'Giao tiếp', promptVi: 'Kiên nhẫn', partOfSpeech: 'adj/n', acceptedAnswers: ['patient', 'patience'] }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({ gameMode: 'vi_to_en', lobbyEnabled: false, questionDurationSec: 20 });
+  let now = 1_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+
+  try {
+    engine.start();
+    const pub = engine.getPublicState();
+    assert.equal(pub.modeState.sampleHint, null);
+    assert.equal('acceptedAnswers' in pub.question, false);
+
+    // Small gift reveals 1 letter of acceptedAnswers[0]
+    engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    assert.ok(engine.modeState.sampleHint.startsWith('P'));
+
+    // Synonym "patience" still scores!
+    assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: 'PATIENCE!' }), true);
+    now += 20_000;
+    engine.tick();
+    assert.equal(engine.phase, 'REVEAL');
+    assert.equal(engine.players.get('u2').score, 1000);
+    assert.deepEqual(engine.getPublicState().question.acceptedAnswers, ['patient', 'patience']);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('hidden_word auto-reveals 1 character per interval and keeps >= 1 character hidden until REVEAL', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-hw-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'hw-1', type: 'hidden_word', category: 'Ẩm thực', answer: 'PHỞ', hint: 'Món nước' }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({
+    gameMode: 'hidden_word',
+    hiddenRevealIntervalSec: 4,
+    lobbyEnabled: false,
+    questionDurationSec: 20
+  });
+  let now = 1_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+  const progressEvents = [];
+  engine.on('mode_progress', (e) => progressEvents.push(e));
+
+  try {
+    engine.start();
+    assert.equal(engine.modeState.revealedCount, 0);
+
+    now += 4_000;
+    engine.tick();
+    assert.equal(engine.modeState.revealedCount, 1);
+    assert.equal(progressEvents.length, 1);
+
+    now += 4_000;
+    engine.tick();
+    assert.equal(engine.modeState.revealedCount, 2);
+
+    // PHỞ has 3 chars -> must stop at 2 revealed (keeping >= 1 hidden)
+    now += 4_000;
+    engine.tick();
+    assert.equal(engine.modeState.revealedCount, 2);
+    assert.equal('answer' in engine.getPublicState().question, false);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
