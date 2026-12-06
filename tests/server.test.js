@@ -380,6 +380,43 @@ test('POST /api/questions/seed imports starter packs idempotently and word-mode 
       body: JSON.stringify({ type: 'comment', payload: { nickname: 'Tester', comment: 'phở bò' } })
     });
     assert.equal(simRes.status, 200);
+
+    // Returning to LOBBY unblocks switching to vi_to_en
+    await fetch(`${baseUrl}/api/game/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'lobby' })
+    });
+    await fetch(`${baseUrl}/api/questions/seed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'vi_to_en' })
+    });
+    const switchRes = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'vi_to_en', spinDurationSec: 0 })
+    });
+    assert.equal(switchRes.status, 200);
+    await fetch(`${baseUrl}/api/game/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'skip' })
+    });
+
+    // Enable live bot crowd in vi_to_en and verify bot interval runs cleanly after 4.5s read window
+    appServer.engine.phaseStartedAt = Date.now() - 5000;
+    const botRes = await fetch(`${baseUrl}/api/simulate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'botCrowd', payload: { enabled: true, allowGifts: true } })
+    });
+    assert.equal(botRes.status, 200);
+    await new Promise((r) => setTimeout(r, 1700));
+    const afterBotState = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(afterBotState.game.gameMode, 'vi_to_en');
+    assert.equal('answer' in afterBotState.game.question, false);
+    assert.ok(afterBotState.game.question.letterCount >= 1);
   } finally {
     await appServer.close();
     fs.rmSync(dataDir, { recursive: true, force: true });

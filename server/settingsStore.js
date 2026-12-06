@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const GAME_MODES = Object.freeze(['quiz', 'word_scramble', 'vi_to_en', 'hidden_word']);
+export const TTS_ENGINES = Object.freeze(['edge', 'hybrid', 'local', 'browser']);
 
 export const DEFAULT_INTERMISSION_LINES = Object.freeze([
   'Nghỉ giải lao ít giây nhé cả nhà! Trận số {match} sắp bắt đầu, điểm số đã được làm mới cho tất cả mọi người!',
@@ -41,13 +42,13 @@ export const DEFAULT_MODE_VOICE_LINES = Object.freeze({
   vi_to_en: Object.freeze({
     intermissionLines: Object.freeze([
       'Nghỉ giải lao ít giây nhé cả nhà! Trận dịch Việt sang Anh số {match} sắp bắt đầu, điểm đã về không cho tất cả!',
-      'Chuẩn bị bước vào trận đấu từ vựng tiếng Anh số {match} nào! Rất nhiều từ đồng nghĩa được chấp nhận nhé!',
+      'Chuẩn bị bước vào trận đấu từ vựng tiếng Anh số {match} nào! Nhìn nghĩa tiếng Việt và số ô chữ để đoán thật chuẩn nhé!',
       'Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng luyện phản xạ tiếng Anh mỗi ngày!'
     ]),
     randomMatchLines: Object.freeze([
-      'Hãy gõ từ tiếng Anh tương ứng vào phần bình luận nhé cả nhà, mọi từ đồng nghĩa chuẩn đều được tính điểm!',
-      'Mỗi người chỉ có một lượt trả lời mỗi câu thôi nhé, kiểm tra chính tả thật kỹ trước khi gửi nha!',
-      'Cả phòng cùng thả tim để mở chữ cái đầu của một đáp án gợi ý tham khảo nhé!',
+      'Nhìn từ tiếng Việt cùng số lượng ô chữ trên màn hình và bình luận đúng từ tiếng Anh nhé cả nhà!',
+      'Mỗi người chỉ có một lượt trả lời mỗi câu thôi nhé, đếm kỹ số ký tự và kiểm tra chính tả trước khi gửi nha!',
+      'Cả phòng cùng thả tim đều tay để lật mở một chữ cái gợi ý trên dãy ô chữ tiếng Anh nào!',
       'Trả lời đúng nhanh và giữ chuỗi thắng liên tiếp để bứt phá lên dẫn đầu bảng xếp hạng nào!'
     ])
   }),
@@ -68,7 +69,9 @@ export const DEFAULT_MODE_VOICE_LINES = Object.freeze({
 
 export const DEFAULT_SETTINGS = Object.freeze({
   gameMode: 'quiz',
-  hiddenRevealIntervalSec: 4,
+  wordDynamicDuration: true,
+  wordLikeStep: 10,
+  hiddenRevealIntervalSec: 10,
   questionDurationSec: 20,
   revealDurationSec: 5,
   leaderboardDurationSec: 6,
@@ -91,6 +94,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     sfxEnabled: true,
     sfxVolume: 0.75,
     ttsEnabled: true,
+    ttsEngine: 'edge',
     ttsLevel: 'normal',
     ttsVolume: 0.95,
     ttsVoice: 'Mỹ Duyên',
@@ -162,7 +166,9 @@ function normalizeSettings(raw = {}) {
   const modeLines = normalizeModeLines(audioRaw);
   return {
     gameMode: GAME_MODES.includes(raw.gameMode) ? raw.gameMode : DEFAULT_SETTINGS.gameMode,
-    hiddenRevealIntervalSec: Math.round(clampNumber(raw.hiddenRevealIntervalSec, 1, 30, DEFAULT_SETTINGS.hiddenRevealIntervalSec)),
+    wordDynamicDuration: typeof raw.wordDynamicDuration === 'boolean' ? raw.wordDynamicDuration : DEFAULT_SETTINGS.wordDynamicDuration,
+    wordLikeStep: Math.round(clampNumber(raw.wordLikeStep, 1, 10000, DEFAULT_SETTINGS.wordLikeStep)),
+    hiddenRevealIntervalSec: Math.round(clampNumber(raw.hiddenRevealIntervalSec, 1, 60, DEFAULT_SETTINGS.hiddenRevealIntervalSec)),
     questionDurationSec: Math.round(clampNumber(raw.questionDurationSec, 5, 120, DEFAULT_SETTINGS.questionDurationSec)),
     revealDurationSec: Math.round(clampNumber(raw.revealDurationSec, 2, 30, DEFAULT_SETTINGS.revealDurationSec)),
     leaderboardDurationSec: Math.round(clampNumber(raw.leaderboardDurationSec, 2, 30, DEFAULT_SETTINGS.leaderboardDurationSec)),
@@ -187,6 +193,7 @@ function normalizeSettings(raw = {}) {
       sfxEnabled: typeof audioRaw.sfxEnabled === 'boolean' ? audioRaw.sfxEnabled : DEFAULT_SETTINGS.audio.sfxEnabled,
       sfxVolume: clampNumber(audioRaw.sfxVolume, 0, 1, DEFAULT_SETTINGS.audio.sfxVolume),
       ttsEnabled: typeof audioRaw.ttsEnabled === 'boolean' ? audioRaw.ttsEnabled : DEFAULT_SETTINGS.audio.ttsEnabled,
+      ttsEngine: TTS_ENGINES.includes(audioRaw.ttsEngine) ? audioRaw.ttsEngine : DEFAULT_SETTINGS.audio.ttsEngine,
       ttsLevel: ['off', 'low', 'normal'].includes(audioRaw.ttsLevel) ? audioRaw.ttsLevel : DEFAULT_SETTINGS.audio.ttsLevel,
       ttsVolume: clampNumber(audioRaw.ttsVolume, 0, 1, DEFAULT_SETTINGS.audio.ttsVolume),
       ttsVoice: typeof audioRaw.ttsVoice === 'string' && audioRaw.ttsVoice.trim()

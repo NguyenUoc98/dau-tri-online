@@ -111,7 +111,10 @@ export function createAppServer(options = {}) {
   const publicDir = options.publicDir || (fs.existsSync(path.join(distDir, 'index.html')) ? distDir : path.join(ROOT_DIR, 'public'));
 
   const settingsStore = new SettingsStore(path.join(dataDir, 'settings.json'));
-  const questionStore = new QuestionStore(path.join(dataDir, 'questions.json'));
+  const questionStore = new QuestionStore(
+    path.join(dataDir, 'questions.json'),
+    path.join(dataDir, 'question-decks.json')
+  );
   const engine = new GameEngine(questionStore, settingsStore);
   const tiktok = new TikTokAdapter();
   const ttsService = new TtsService();
@@ -380,8 +383,12 @@ export function createAppServer(options = {}) {
           }
           if (engine.phase === 'QUESTION' && engine.currentQuestion) {
             const elapsedMs = Date.now() - engine.phaseStartedAt;
-            // Đợi 4.5 giây đầu như người thật đọc câu hỏi trước khi bot bắt đầu trả lời
-            if (elapsedMs < 4500) return;
+            const activeMode = engine.currentQuestion.type || settingsStore.get().gameMode || 'quiz';
+            // Đợi người thật đọc đề (và chờ vài ô chữ kịp mở ở những câu thành ngữ dài) trước khi bot bình luận
+            const minReadMs = activeMode === 'hidden_word'
+              ? Math.max(4500, Math.min(14000, Math.round(engine.questionTotalMs * 0.28)))
+              : Math.max(4500, Math.min(9000, Math.round(engine.questionTotalMs * 0.2)));
+            if (elapsedMs < minReadMs) return;
 
             const botAnswersSoFar = [...engine.answers.keys()].filter(id => isBotId(id)).length;
             const answerThreshold = 0.38 * Math.max(0.25, scale.ratio);
@@ -397,9 +404,9 @@ export function createAppServer(options = {}) {
                   : Math.floor(Math.random() * 4);
                 engine.handleComment({ ...botUser, comment: OPTION_LETTERS[optIdx] });
               } else if (mode === 'vi_to_en') {
-                const list = engine.currentQuestion.acceptedAnswers || [];
-                const guess = isSmart && list.length > 0
-                  ? list[Math.floor(Math.random() * list.length)]
+                const ans = engine.currentQuestion.answer || engine.currentQuestion.acceptedAnswers?.[0] || '';
+                const guess = isSmart && ans
+                  ? ans
                   : ['hello', 'water', 'smile', 'friend', 'happy'][Math.floor(Math.random() * 5)];
                 engine.handleComment({ ...botUser, comment: guess });
               } else {
@@ -410,9 +417,12 @@ export function createAppServer(options = {}) {
                 engine.handleComment({ ...botUser, comment: guess });
               }
             } else if (roll >= answerThreshold && roll < likeThreshold) {
-              // Bot chỉ thả nhẹ 1–3 tim và dừng ở 65% mốc 50/50 để không tự kích hoạt thay người thật
-              const likeTarget = settingsStore.get().likeTarget || 300;
-              const botLikeCap = Math.floor(likeTarget * 0.65);
+              // Bot chỉ thả nhẹ 1–3 tim và dừng ở 60% mốc kích hoạt để nhường người thật chốt mở chữ / 50-50
+              const s = settingsStore.get();
+              const targetStep = activeMode === 'quiz'
+                ? (s.likeTarget || 100)
+                : (s.wordLikeStep || 10);
+              const botLikeCap = Math.max(1, Math.floor(targetStep * 0.6));
               if (engine.likes < botLikeCap) {
                 const add = Math.min(botLikeCap - engine.likes, Math.floor(Math.random() * 3) + 1);
                 if (add > 0) engine.handleLike({ ...botUser, likeCount: add });
@@ -527,7 +537,7 @@ export function createAppServer(options = {}) {
       }
       if (engine.running && !['IDLE', 'LOBBY'].includes(engine.phase)) {
         return res.status(409).json({
-          error: 'Không thể đổi chế độ chơi khi trận đấu đang diễn ra. Hãy Reset trận hoặc quay về Sảnh chờ trước.'
+          error: 'Không thể đổi chế độ chơi khi trận đấu đang diễn ra. Hãy quay về Sảnh chờ trước.'
         });
       }
     }
@@ -674,17 +684,36 @@ export function createAppServer(options = {}) {
     res.json({ ok: true, botCrowdEnabled, botCrowdGifts, botStatus: getBotStatus() });
   });
 
+  app.get('/api/tts/status', async (_req, res) => {
+    const local = await ttsService.checkLocalStatus();
+    const audioCfg = settingsStore.get().audio || {};
+    res.json({
+      ttsEngine: audioCfg.ttsEngine || 'edge',
+      local
+    });
+  });
+
   app.get('/api/tts', async (req, res) => {
     const text = String(req.query.text || '').trim();
     const audioCfg = settingsStore.get().audio || {};
+    const ttsEngine = String(req.query.engine || audioCfg.ttsEngine || 'edge');
     const voice = String(req.query.voice || audioCfg.ttsVoice || 'Mỹ Duyên');
     const rate = req.query.rate !== undefined ? Number(req.query.rate) : (audioCfg.ttsRate ?? 1.3);
     const temperature = req.query.temperature !== undefined
       ? Number(req.query.temperature)
       : (audioCfg.ttsTemperature ?? 1.0);
+    const pitch = String(req.query.pitch || audioCfg.ttsPitch || '-4%');
+    const priority = req.query.priority === 'high' ? 'high' : 'medium';
     const hype = req.query.hype === '1' || req.query.hype === 'true';
     if (!text) return res.status(204).end();
-    const buffer = await ttsService.synthesize(text, voice, { rate, temperature, hype });
+    const buffer = await ttsService.synthesize(text, voice, {
+      engine: ttsEngine,
+      priority,
+      rate,
+      temperature,
+      pitch,
+      hype
+    });
     if (!buffer) return res.status(204).end();
     const isWav = buffer.length >= 4 && buffer.subarray(0, 4).toString('ascii') === 'RIFF';
     res.setHeader('Content-Type', isWav ? 'audio/wav' : 'audio/mpeg');

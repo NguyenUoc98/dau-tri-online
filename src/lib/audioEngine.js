@@ -78,6 +78,7 @@ export class AudioEngine {
       sfxEnabled: true,
       sfxVolume: 0.75,
       ttsEnabled: true,
+      ttsEngine: 'edge',
       ttsLevel: 'normal',
       ttsVolume: 0.95,
       ttsVoice: 'Mỹ Duyên',
@@ -624,14 +625,22 @@ export class AudioEngine {
   }
 
   // --- Natural MC Voice Queue (prefetched, hype ^, M:/F:, playSafe) ---
+  _isMaleVoice(voice) {
+    return ['Hải Đăng', 'Minh Triết', 'Đức Trí', 'vi-VN-NamMinhNeural'].includes(String(voice || '').trim());
+  }
+
   _parseParts(text) {
-    let voice = this.settings.ttsVoice || 'Mỹ Duyên';
+    const engine = this.settings.ttsEngine || 'edge';
+    const defaultMale = engine === 'edge' ? 'vi-VN-NamMinhNeural' : 'Hải Đăng';
+    let voice = this.settings.ttsVoice || (engine === 'edge' ? 'vi-VN-HoaiMyNeural' : 'Mỹ Duyên');
     const out = [];
     for (let raw of String(text || '').split('|')) {
       raw = raw.trim();
       const sp = /^(M|F):\s*/.exec(raw);
       if (sp) {
-        voice = sp[1] === 'M' ? 'Hải Đăng' : (this.settings.ttsVoice || 'Mỹ Duyên');
+        voice = sp[1] === 'M'
+          ? defaultMale
+          : (this.settings.ttsVoice || (engine === 'edge' ? 'vi-VN-HoaiMyNeural' : 'Mỹ Duyên'));
         raw = raw.slice(sp[0].length);
       }
       const hype = raw.startsWith('^');
@@ -641,22 +650,25 @@ export class AudioEngine {
     return out;
   }
 
-  _ttsUrl(part) {
+  _ttsUrl(part, priority = 'medium') {
     const params = new URLSearchParams({
       text: part.text,
+      engine: String(this.settings.ttsEngine || 'edge'),
+      priority: priority === 'high' ? 'high' : 'medium',
       voice: part.voice,
       rate: String(this.settings.ttsRate ?? 1.3),
-      temperature: String(this.settings.ttsTemperature ?? 1.0)
+      temperature: String(this.settings.ttsTemperature ?? 1.0),
+      pitch: String(this.settings.ttsPitch || '-4%')
     });
     if (part.hype) params.set('hype', '1');
-    // v=3: bỏ qua các bản ghi âm cũ trình duyệt đã lưu (chuyển sang CIT Voice Studio)
-    params.set('v', '3');
+    params.set('v', '4');
     return `/api/tts?${params.toString()}`;
   }
 
-  prefetch(text) {
+  prefetch(text, priority = 'medium') {
+    if ((this.settings.ttsEngine || 'edge') === 'browser') return;
     for (const p of this._parseParts(text)) {
-      const url = this._ttsUrl(p);
+      const url = this._ttsUrl(p, priority);
       if (this._prefetched.has(url)) continue;
       if (this._prefetched.size > 200) this._prefetched.clear();
       this._prefetched.add(url);
@@ -668,11 +680,11 @@ export class AudioEngine {
     if (!this.isSpeaker || !this.settings.ttsEnabled || this.settings.ttsLevel === 'off' || !text) return;
     const isPriority = priority === 'high';
     const q = isPriority ? this._priorityQueue : this._normalQueue;
-    q.push({ text: String(text).trim(), at: Date.now() });
+    q.push({ text: String(text).trim(), priority, at: Date.now() });
     if (q.length > 5) q.shift();
     if (isPriority) {
       this._normalQueue = []; // Clear low-priority chatter when gift/podium arrives
-      this.prefetch(text);
+      this.prefetch(text, 'high');
     }
     if (!this._ttsSpeaking) {
       void this._processNextVoice();
@@ -700,14 +712,19 @@ export class AudioEngine {
 
     // Prefetch upcoming line while speaking current one
     const upcoming = this._priorityQueue[0] ?? this._normalQueue[0];
-    if (upcoming) this.prefetch(upcoming.text);
+    if (upcoming) this.prefetch(upcoming.text, upcoming.priority);
 
     try {
+      const engine = this.settings.ttsEngine || 'edge';
       for (const part of this._parseParts(line.text)) {
         if (!this.isSpeaker) break;
-        const ok = await this._playPart(part);
-        // Giọng đọc của trình duyệt (vi-VN) thường là giọng nữ: chỉ dùng dự phòng khi đang chọn giọng nữ
-        if (!ok && part.voice === 'vi-VN-HoaiMyNeural') {
+        if (engine === 'browser') {
+          await this._playWebSpeechFallback(part.text);
+          continue;
+        }
+        const ok = await this._playPart(part, line.priority);
+        // Dự phòng Web Speech cho giọng nữ nếu cả Local và Cloud đều mất kết nối
+        if (!ok && !this._isMaleVoice(part.voice)) {
           await this._playWebSpeechFallback(part.text);
         }
       }
@@ -753,12 +770,12 @@ export class AudioEngine {
     });
   }
 
-  async _playPart(part) {
+  async _playPart(part, priority = 'medium') {
     const controller = new AbortController();
     // Máy chủ có thể thử lại Edge TTS vài lần (tối đa ~9 giây) trước khi trả kết quả
     const timer = setTimeout(() => controller.abort(), 14000);
     try {
-      const res = await fetch(this._ttsUrl(part), { signal: controller.signal });
+      const res = await fetch(this._ttsUrl(part, priority), { signal: controller.signal });
       clearTimeout(timer);
       if (res.status !== 200) return false;
       const arrayBuf = await res.arrayBuffer();

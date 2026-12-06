@@ -2,9 +2,58 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { STAGE_W, STAGE_H } from './StageFrame.jsx';
 import { createPodiumGroup, updatePodiumGroup, updatePodiumAvatars, projectWorldToStage } from './podium3d.js';
-import { computeCarTransform } from './carMotion.js';
+import { buildWorld } from './arena/index.js';
 
-const ANSWER_COLORS = [0xe5484d, 0x2f6fed, 0xf2a91a, 0x22a565];
+const ARENA_PALETTES = {
+  quiz: {
+    clearBg: 0xeef2f9,
+    ground: 0xe9eef6,
+    road: 0xdbe2ee,
+    plaza: 0xf3f6fb,
+    stageTrim: 0x1f3a8a,
+    stagePanels: [0xe5484d, 0x2f6fed, 0xf2a91a, 0x22a565],
+    accentMats: [0x1f3a8a, 0x2f6fed, 0xf2a91a, 0x22a565, 0xd5dce8],
+    cars: [0xe5484d, 0x2f6fed, 0xf2a91a, 0x22a565, 0xffffff, 0x8b5cf6],
+    cssBg: '#eef2f9',
+    cssFade: 'rgba(238,242,249,.3)'
+  },
+  word_scramble: {
+    clearBg: 0xf1eef9,
+    ground: 0xeeeaf8,
+    road: 0xe3ddf0,
+    plaza: 0xf6f4fc,
+    stageTrim: 0x6d28d9,
+    stagePanels: [0x7c3aed, 0x8b5cf6, 0x6366f1, 0xa78bfa],
+    accentMats: [0x6d28d9, 0x7c3aed, 0x8b5cf6, 0xa5b4fc, 0xd5dce8],
+    cars: [0x7c3aed, 0x8b5cf6, 0x6366f1, 0xa78bfa, 0xffffff, 0xc4b5fd],
+    cssBg: '#f1eef9',
+    cssFade: 'rgba(241,238,249,.35)'
+  },
+  vi_to_en: {
+    clearBg: 0xeaf7f5,
+    ground: 0xe3f4f1,
+    road: 0xcfe8e3,
+    plaza: 0xf4fbf9,
+    stageTrim: 0x115e59,
+    stagePanels: [0xf97316, 0x0d9488, 0x10b981, 0x0284c7],
+    accentMats: [0x115e59, 0x0d9488, 0x10b981, 0xf97316, 0xd5dce8],
+    cars: [0x0d9488, 0x10b981, 0xf97316, 0x0284c7, 0xffffff, 0x14b8a6],
+    cssBg: '#eaf7f5',
+    cssFade: 'rgba(234,247,245,.3)'
+  },
+  hidden_word: {
+    clearBg: 0xfbf3ea,
+    ground: 0xf7ecdf,
+    road: 0xead8c3,
+    plaza: 0xfef9f2,
+    stageTrim: 0x9a3412,
+    stagePanels: [0x1e293b, 0xea580c, 0xf59e0b, 0x1e293b],
+    accentMats: [0x9a3412, 0xea580c, 0xf59e0b, 0x1e293b, 0xd5dce8],
+    cars: [0xea580c, 0xf59e0b, 0x1e293b, 0xd97706, 0xffffff, 0xfbbf24],
+    cssBg: '#fbf3ea',
+    cssFade: 'rgba(251,243,234,.3)'
+  }
+};
 
 /** Bộ sinh số ngẫu nhiên cố định để bố cục thành phố giống nhau mỗi lần tải */
 function seeded(seed) {
@@ -22,14 +71,16 @@ function seeded(seed) {
  * - heat: 0..1 — vòng cảnh báo đỏ quanh sân khấu khi sắp hết giờ
  * - highlight: chỉ số đáp án đúng (khi reveal) — khối đó nhô lên, các khối khác thu nhỏ
  */
-export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1, podiumPlayers = null, onPodiumAnchors }) {
+export function ArenaBackground({ variant = 'question', gameMode = 'quiz', heat = 0, highlight = -1, podiumPlayers = null, onPodiumAnchors }) {
   const hostRef = useRef(null);
-  const live = useRef({ variant, heat, highlight, podiumPlayers, onPodiumAnchors });
-  live.current = { variant, heat, highlight, podiumPlayers, onPodiumAnchors };
+  const live = useRef({ variant, gameMode, heat, highlight, podiumPlayers, onPodiumAnchors });
+  live.current = { variant, gameMode, heat, highlight, podiumPlayers, onPodiumAnchors };
+  const palette = ARENA_PALETTES[gameMode] || ARENA_PALETTES.quiz;
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
+    const pal = ARENA_PALETTES[gameMode] || ARENA_PALETTES.quiz;
 
     let renderer;
     try {
@@ -47,7 +98,7 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
     };
     syncPixelRatio();
     window.addEventListener('resize', syncPixelRatio);
-    renderer.setClearColor(0xeef2f9, 1);
+    renderer.setClearColor(pal.clearBg, 1);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const canvas = renderer.domElement;
@@ -67,7 +118,8 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
     const target = new THREE.Vector3(10.6, 1.6, 10.6); // tòa nhà nằm trong khoảng trống giữa ô KPI và thẻ câu hỏi
 
     // Ánh sáng mềm + bóng đổ
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xd6deec, 1.9));
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xd6deec, 1.9);
+    scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 2.1);
     sun.position.set(8 - 28, 60, 8 + 36);
     sun.target.position.set(8, 0, 8);
@@ -93,280 +145,25 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
       return m;
     };
 
-    const white = mat(0xf8fafd);
-    const whiteSoft = mat(0xeef2f8);
-    const grey = mat(0xd5dce8);
-    const navy = mat(0x1f3a8a);
-    const leaf = mat(0x56bd72);
-    const trunk = mat(0xb8c1cf);
+    const world = buildWorld(gameMode, { scene, mat, box, track, rand, pal, hemi, sun });
 
-    // Mặt đất + đường
-    const ground = new THREE.Mesh(track(new THREE.PlaneGeometry(260, 260)), mat(0xe9eef6));
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    scene.add(ground);
-    const roadMat = mat(0xdbe2ee);
-    const dashMat = mat(0xffffff);
-    [[0, 11, 160, 3.4], [11, 0, 3.4, 160], [-14, 0, 3.4, 160], [0, -12, 160, 3.4]].forEach(([x, z, w, d]) => {
-      const road = new THREE.Mesh(track(new THREE.PlaneGeometry(w, d)), roadMat);
-      road.rotation.x = -Math.PI / 2;
-      road.position.set(x, 0.01, z);
-      road.receiveShadow = true;
-      scene.add(road);
-      const horizontal = w > d;
-      for (let i = -78; i <= 78; i += 3) {
-        const dash = new THREE.Mesh(track(new THREE.PlaneGeometry(horizontal ? 1.2 : 0.14, horizontal ? 0.14 : 1.2)), dashMat);
-        dash.rotation.x = -Math.PI / 2;
-        dash.position.set(horizontal ? i : x, 0.02, horizontal ? z : i);
-        scene.add(dash);
-      }
-    });
-    // Sân bê tông quanh sân khấu
-    const plaza = new THREE.Mesh(track(new THREE.PlaneGeometry(17, 13)), mat(0xf3f6fb));
-    plaza.rotation.x = -Math.PI / 2;
-    plaza.position.set(0, 0.015, 0);
-    plaza.receiveShadow = true;
-    scene.add(plaza);
-
-    // Sân khấu trung tâm: khối trắng, viền navy, cụm máy trên mái, màn hình 4 màu
-    box(11, 3.2, 7.5, white, 0, 1.6, 0);
-    box(11.06, 0.36, 7.56, navy, 0, 2.75, 0);
-    box(11.2, 0.25, 7.7, whiteSoft, 0, 3.32, 0);
-    for (let ix = 0; ix < 4; ix++) {
-      for (let iz = 0; iz < 2; iz++) {
-        box(0.9, 0.45, 0.9, grey, -3.6 + ix * 2.4, 3.68, -1.6 + iz * 3.2);
-      }
-    }
-    ANSWER_COLORS.forEach((c, i) => {
-      const panel = new THREE.Mesh(track(new THREE.PlaneGeometry(1.9, 1.3)), track(new THREE.MeshBasicMaterial({ color: c })));
-      panel.position.set(-3.3 + i * 2.2, 1.35, 3.77);
-      scene.add(panel);
-    });
-    // Cửa bên hông (mặt +x)
-    for (let i = 0; i < 3; i++) box(0.08, 1.6, 1.3, mat(0xc9d3e3), 5.52, 0.8, -2.2 + i * 2.2);
-
-    // Bồn chứa cạnh sân khấu
-    [[-8.5, -2], [-8.5, 0.6], [-8.5, 3.2]].forEach(([x, z]) => {
-      const tank = new THREE.Mesh(track(new THREE.CylinderGeometry(1, 1, 3.6, 24)), white);
-      tank.position.set(x, 1.8, z);
-      tank.castShadow = true;
-      tank.receiveShadow = true;
-      scene.add(tank);
-    });
-
-    // Cây xanh dọc đường
-    const trunkGeo = track(new THREE.CylinderGeometry(0.09, 0.12, 0.9, 6));
-    const leafGeo = track(new THREE.SphereGeometry(0.62, 14, 10));
-    const plantTree = (x, z) => {
-      const t = new THREE.Mesh(trunkGeo, trunk);
-      t.position.set(x, 0.45, z);
-      t.castShadow = true;
-      const l = new THREE.Mesh(leafGeo, leaf);
-      l.position.set(x, 1.25, z);
-      l.scale.setScalar(0.8 + rand() * 0.4);
-      l.castShadow = true;
-      scene.add(t, l);
-    };
-    for (let i = -30; i <= 30; i += 4) {
-      if (Math.abs(i) > 7) { plantTree(i, 13.6); plantTree(i, -14.6); }
-      if (Math.abs(i) > 8) { plantTree(13.6, i); plantTree(-16.6, i); }
-    }
-    [[-7, 5.5], [7, 5.5], [-7, -5.5], [7, -5.5]].forEach(([x, z]) => plantTree(x, z));
-
-    // ---------- Khu phố phía trước (nửa dưới màn hình) ----------
-    const lawn = mat(0xdcefe2);
-    const water = mat(0xa9d2f5, { roughness: 0.3 });
-    const asphalt = mat(0xd3dae7);
-    const accentMats = [navy, mat(0x2f6fed), mat(0xf2a91a), mat(0x22a565), grey];
-    const carCols = [0xe5484d, 0x2f6fed, 0xf2a91a, 0x22a565, 0xffffff, 0x8b5cf6];
-    // Ô tô low-poly: thân xe vuốt (nắp ca-pô, cabin, cốp), kính, 4 bánh, đèn trước/sau. Đầu xe hướng +z.
-    const CAR_W = 0.86;
-    const extrudeSide = (pts, width) => {
+    // Khối điêu khắc 3D trên mái sân khấu theo từng chế độ game
+    const makeRoundedRectShape = (w, h, r) => {
       const sh = new THREE.Shape();
-      pts.forEach(([z, y], i) => (i ? sh.lineTo(z, y) : sh.moveTo(z, y)));
-      sh.closePath();
-      const g = new THREE.ExtrudeGeometry(sh, { depth: width, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 });
-      g.translate(0, 0, -width / 2);
-      g.rotateY(-Math.PI / 2); // trục dài của hình dạng → trục z thế giới
-      return track(g);
-    };
-    const carBodyGeo = extrudeSide([
-      [-0.92, 0.14], [-0.92, 0.42], [-0.58, 0.47], [-0.42, 0.76], [0.22, 0.78],
-      [0.48, 0.5], [0.9, 0.44], [0.94, 0.3], [0.92, 0.14]
-    ], CAR_W - 0.06);
-    const carGlassGeo = extrudeSide([[-0.52, 0.48], [-0.39, 0.73], [0.2, 0.75], [0.43, 0.5]], CAR_W - 0.02);
-    const wheelGeo = track(new THREE.CylinderGeometry(0.17, 0.17, 0.13, 14));
-    wheelGeo.rotateZ(Math.PI / 2);
-    const hubGeo = track(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 10));
-    hubGeo.rotateZ(Math.PI / 2);
-    const lampGeo = track(new THREE.BoxGeometry(0.2, 0.08, 0.04));
-    const carGlass = mat(0x24324f, { roughness: 0.25 });
-    const tyre = mat(0x2b3140);
-    const hub = mat(0xd5dce8);
-    const headLamp = track(new THREE.MeshBasicMaterial({ color: 0xfff4c2 }));
-    const tailLamp = track(new THREE.MeshBasicMaterial({ color: 0xe5484d }));
-    const carPaint = carCols.map((c) => mat(c, { roughness: 0.45 }));
-    const makeCar = (colorIdx) => {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(carBodyGeo, carPaint[colorIdx % carPaint.length]);
-      body.castShadow = true;
-      body.receiveShadow = true;
-      const glassM = new THREE.Mesh(carGlassGeo, carGlass);
-      g.add(body, glassM);
-      [[-1, -0.56], [1, -0.56], [-1, 0.56], [1, 0.56]].forEach(([sx, z]) => {
-        const w = new THREE.Mesh(wheelGeo, tyre);
-        w.position.set(sx * (CAR_W / 2 - 0.02), 0.17, z);
-        w.castShadow = true;
-        const hc = new THREE.Mesh(hubGeo, hub);
-        hc.position.copy(w.position);
-        g.add(w, hc);
-      });
-      [-1, 1].forEach((sx) => {
-        const hl = new THREE.Mesh(lampGeo, headLamp);
-        hl.position.set(sx * 0.26, 0.36, 0.95);
-        const tl = new THREE.Mesh(lampGeo, tailLamp);
-        tl.position.set(sx * 0.26, 0.36, -0.96);
-        g.add(hl, tl);
-      });
-      return g;
-    };
-    const parkCar = (colorIdx, x, z, flip = false) => {
-      const c = makeCar(colorIdx);
-      c.position.set(x, 0, z);
-      if (flip) c.rotation.y = Math.PI;
-      scene.add(c);
-      return c;
-    };
-    const flat = (w, d, material, x, z, y = 0.02) => {
-      const m = new THREE.Mesh(track(new THREE.PlaneGeometry(w, d)), material);
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(x, y, z);
-      m.receiveShadow = true;
-      scene.add(m);
-      return m;
-    };
-    // Toà nhà có viền màu trên nóc + cụm máy
-    const building = (x, z, w, d, h) => {
-      box(w, h, d, white, x, h / 2, z);
-      box(w + 0.04, 0.24, d + 0.04, accentMats[Math.floor(rand() * accentMats.length)], x, h - 0.32, z);
-      if (w > 3 && d > 3) box(1, 0.4, 1, grey, x + (rand() - 0.5) * (w - 2), h + 0.2, z + (rand() - 0.5) * (d - 2));
-      // dải cửa sổ mặt trước (+z) và hông (+x)
-      const rows = Math.max(1, Math.floor((h - 0.8) / 1.1));
-      for (let r = 0; r < rows; r++) {
-        const y = 0.8 + r * 1.1;
-        if (y > h - 0.7) break;
-        box(w * 0.78, 0.36, 0.05, mat(0xc5d0e2), x, y, z + d / 2 + 0.02);
-        box(0.05, 0.36, d * 0.78, mat(0xc5d0e2), x + w / 2 + 0.02, y, z);
-      }
-    };
-    // Lấp một ô phố bằng các toà nhà ngẫu nhiên
-    const fillBlock = (x0, x1, z0, z1, n = 2) => {
-      const cw = (x1 - x0) / n;
-      const cd = (z1 - z0) / n;
-      for (let i = 0; i < n; i++) {
-        for (let j = 0; j < n; j++) {
-          const w = cw * (0.55 + rand() * 0.3);
-          const d = cd * (0.55 + rand() * 0.3);
-          const h = 1.4 + rand() * 4.2;
-          building(x0 + cw * (i + 0.5), z0 + cd * (j + 0.5), w, d, h);
-        }
-      }
+      const hw = w / 2;
+      const hh = h / 2;
+      sh.moveTo(-hw + r, -hh);
+      sh.lineTo(hw - r, -hh);
+      sh.quadraticCurveTo(hw, -hh, hw, -hh + r);
+      sh.lineTo(hw, hh - r);
+      sh.quadraticCurveTo(hw, hh, hw - r, hh);
+      sh.lineTo(-hw + r, hh);
+      sh.quadraticCurveTo(-hw, hh, -hw, hh - r);
+      sh.lineTo(-hw, -hh + r);
+      sh.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+      return sh;
     };
 
-    // ---------- Khu phố phía sau (nửa trên màn hình) — cùng phong cách với phía trước ----------
-    // Hai bên sân khấu (giữa các trục đường x = -14 / 11, z = -12 / 11)
-    fillBlock(15, 28, -9.5, 8.5);              // văn phòng bên phải
-    fillBlock(-30, -18, -9.5, 8.5);            // văn phòng bên trái
-    // Hàng sau (z < -12)
-    fillBlock(-11.5, 8.5, -28, -15.5, 3);      // dãy nhà ngay sau sân khấu
-    flat(13, 12.5, lawn, 21.5, -21.8);         // công viên sau phải
-    const pond2 = new THREE.Mesh(track(new THREE.CircleGeometry(2.6, 40)), water);
-    pond2.rotation.x = -Math.PI / 2;
-    pond2.position.set(22.5, 0.03, -21.5);
-    scene.add(pond2);
-    for (let k = 0; k < 10; k++) {
-      const a = (k / 10) * Math.PI * 2;
-      plantTree(21.5 + Math.cos(a) * 5, -21.8 + Math.sin(a) * 4.8);
-    }
-    flat(12, 12.5, asphalt, -24, -21.8);       // bãi đỗ xe sau trái
-    for (let k = 0; k < 5; k++) {
-      flat(0.12, 2.2, dashMat, -28.4 + k * 1.6, -19, 0.03);
-      parkCar(k * 2 + 1, -27.6 + k * 1.6, -19, k % 2 === 1);
-    }
-    building(-23, -25, 6, 4.5, 6.5);           // toà tháp sau trái
-    box(6.06, 0.3, 4.56, navy, -23, 4.6, -25);
-    fillBlock(-11.5, 8.5, -44, -31, 3);        // hàng xa nhất
-    fillBlock(15, 28, -44, -31);
-    fillBlock(-30, -18, -44, -31);
-    // Bên trái phía trước (x < -14, z > 11)
-    fillBlock(-30, -18, 15, 28);
-
-    // Ô A (ngay trước sân khấu): công viên + hồ nước
-    flat(14, 14, lawn, 20.5, 20.5);
-    const pond = new THREE.Mesh(track(new THREE.CircleGeometry(3.2, 40)), water);
-    pond.rotation.x = -Math.PI / 2;
-    pond.position.set(22, 0.03, 21);
-    scene.add(pond);
-    flat(0.9, 9, mat(0xf3f6fb), 17, 20.5, 0.025);
-    for (let k = 0; k < 14; k++) {
-      const a = (k / 14) * Math.PI * 2;
-      plantTree(20.5 + Math.cos(a) * 6 + (rand() - 0.5), 20.5 + Math.sin(a) * 6 + (rand() - 0.5));
-    }
-    // Ô B, C: khu văn phòng
-    fillBlock(33.6, 47, 15, 26.4);
-    fillBlock(15, 26.4, 33.6, 47);
-    // Ô D: bãi đỗ xe + toà tháp
-    flat(14, 14, asphalt, 39.5, 39.5);
-    for (let k = 0; k < 6; k++) flat(0.12, 2.2, dashMat, 34 + k * 1.6, 36.2, 0.03);
-    for (let k = 0; k < 5; k++) {
-      parkCar(k * 3, 34.8 + k * 1.6, 36.2, k % 2 === 0);
-    }
-    building(42, 42, 6, 6, 7.5);
-    box(6.06, 0.3, 6.06, navy, 42, 5.2, 42);
-    // Hai bên rìa
-    fillBlock(-12, 8.5, 33.6, 47, 3);
-    fillBlock(33.6, 47, -10, 8.5, 3);
-    fillBlock(51, 64, 33.6, 47);
-    fillBlock(33.6, 47, 51, 64);
-    flat(14, 14, lawn, 57, 57);
-    for (let k = 0; k < 10; k++) plantTree(51.5 + rand() * 11, 51.5 + rand() * 11);
-
-    // Cây dọc các đường mới
-    for (let i = -10; i <= 64; i += 4) {
-      if (Math.abs(i - 11) < 3 || Math.abs(i - 30) < 3) continue; // không trồng giữa ngã tư
-      plantTree(i, 31.9 - 4.2); plantTree(i, 32.3);
-      plantTree(31.9 - 4.2, i); plantTree(32.3, i);
-    }
-
-    // Xe chạy trên đường (chuyển động nhẹ cho cảnh sống động)
-    const cars = [];
-    const ROADS = [
-      { axis: 'z', fixed: 11, lane: 0.8 }, { axis: 'z', fixed: 30, lane: -0.8 },
-      { axis: 'x', fixed: 11, lane: -0.8 }, { axis: 'x', fixed: 30, lane: 0.8 },
-      { axis: 'z', fixed: -14, lane: -0.8 }, { axis: 'x', fixed: -12, lane: 0.8 }
-    ];
-      for (let k = 0; k < 14; k++) {
-      const road = ROADS[k % ROADS.length];
-      const g = makeCar(k);
-      const dir = road.lane > 0 ? 1 : -1;
-      const pos = -45 + rand() * 115;
-      const tf = computeCarTransform(road, pos, dir);
-      g.position.set(tf.x, 0, tf.z);
-      g.rotation.y = tf.rotationY;
-      g.userData = { road, dir, pos, speed: 3 + rand() * 2.5 };
-      scene.add(g);
-      cars.push(g);
-    }
-    // Thêm đường mới (z = 30, x = 30)
-    [[30, 0, 3.4, 160, true], [0, 30, 160, 3.4, false]].forEach(([x, z, w, d]) => {
-      flat(w, d, roadMat, x, z, 0.01);
-      const horizontal = w > d;
-      for (let i = -78; i <= 78; i += 3) {
-        flat(horizontal ? 1.2 : 0.14, horizontal ? 0.14 : 1.2, dashMat, horizontal ? i : x, horizontal ? z : i, 0.02);
-      }
-    });
-
-    // 4 khối đáp án lơ lửng trên mái — đúng hình biểu tượng: tam giác, thoi, tròn, vuông
     const answerShape = (i) => {
       const sh = new THREE.Shape();
       if (i === 0) {
@@ -384,10 +181,54 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
       g.center();
       return track(g);
     };
-    const CUBE_Y = 4.7;
-    const cubes = ANSWER_COLORS.map((c, i) => {
-      const m = new THREE.Mesh(answerShape(i), mat(c, { roughness: 0.5 }));
+
+    const buildRoofSculpture = (i, color) => {
+      if (gameMode === 'word_scramble') {
+        const g = new THREE.ExtrudeGeometry(makeRoundedRectShape(1.18, 1.18, 0.22), {
+          depth: 0.38, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 3
+        });
+        g.center();
+        const m = new THREE.Mesh(track(g), mat(color, { roughness: 0.42 }));
+        m.castShadow = true;
+        return m;
+      }
+      if (gameMode === 'vi_to_en') {
+        if (i === 1 || i === 2) {
+          const ringGeo = track(new THREE.TorusGeometry(0.52, 0.15, 16, 36));
+          const m = new THREE.Mesh(ringGeo, mat(color, { roughness: 0.35 }));
+          m.castShadow = true;
+          return m;
+        }
+        const g = new THREE.ExtrudeGeometry(makeRoundedRectShape(1.36, 1.05, 0.26), {
+          depth: 0.34, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.05, bevelSegments: 3
+        });
+        g.center();
+        const m = new THREE.Mesh(track(g), mat(color, { roughness: 0.45 }));
+        m.castShadow = true;
+        return m;
+      }
+      if (gameMode === 'hidden_word') {
+        const group = new THREE.Group();
+        const slabGeo = track(new THREE.ExtrudeGeometry(makeRoundedRectShape(1.06, 1.38, 0.2), {
+          depth: 0.26, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 3
+        }));
+        slabGeo.center();
+        const front = new THREE.Mesh(slabGeo, mat(color, { roughness: 0.45 }));
+        front.castShadow = true;
+        const badgeGeo = track(new THREE.BoxGeometry(0.42, 0.42, 0.08));
+        const badge = new THREE.Mesh(badgeGeo, mat(0xfef08a, { roughness: 0.3 }));
+        badge.position.set(0, 0, 0.2);
+        group.add(front, badge);
+        return group;
+      }
+      const m = new THREE.Mesh(answerShape(i), mat(color, { roughness: 0.5 }));
       m.castShadow = true;
+      return m;
+    };
+
+    const CUBE_Y = 4.7;
+    const cubes = pal.stagePanels.map((c, i) => {
+      const m = buildRoofSculpture(i, c);
       m.position.set(-3.3 + i * 2.2, CUBE_Y, 0);
       m.userData = { baseX: -3.3 + i * 2.2, phase: i * 0.8, scale: 1 };
       scene.add(m);
@@ -406,7 +247,7 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
 
     // Confetti cho màn vinh danh
     const confettiGeo = track(new THREE.PlaneGeometry(0.3, 0.18));
-    const confettiCols = [...ANSWER_COLORS, 0x1f3a8a, 0xffffff];
+    const confettiCols = [...pal.stagePanels, pal.stageTrim, 0xffffff];
     const confetti = [];
     for (let i = 0; i < 180; i++) {
       const m = new THREE.Mesh(confettiGeo, track(new THREE.MeshBasicMaterial({ color: confettiCols[i % confettiCols.length], side: THREE.DoubleSide })));
@@ -442,15 +283,7 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
       heatNow += ((Number(h) || 0) - heatNow) * 0.08;
       const dt = Math.min(0.05, t - (loop.last ?? t));
       loop.last = t;
-      for (const c of cars) {
-        const u = c.userData;
-        u.pos += u.dir * u.speed * dt;
-        if (u.pos > 75) u.pos = -50;
-        if (u.pos < -50) u.pos = 75;
-        const tf = computeCarTransform(u.road, u.pos, u.dir);
-        c.position.set(tf.x, 0, tf.z);
-        c.rotation.y = tf.rotationY;
-      }
+      world.update(t, dt);
 
       // Chuyển mượt góc camera khi vào pha vinh danh 3D
       goalTarget.set(isPodium ? 0 : 10.6, isPodium ? 5.1 : 1.6, isPodium ? 0 : 10.6);
@@ -482,9 +315,20 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
         m.scale.setScalar(u.scale);
         const speed = 1 + heatNow * 2.5;
         m.position.y = CUBE_Y + (showHighlight && i === hi ? 1 : 0) + Math.sin(t * 1.2 * speed + u.phase) * 0.2;
-        // Quay chậm qua lại quanh hướng camera để luôn nhìn rõ mặt hình
-        m.rotation.y = Math.PI / 4 + Math.sin(t * 0.6 + u.phase) * 0.6;
-        m.rotation.x = Math.sin(t * 0.5 + u.phase) * 0.12;
+        if (gameMode === 'hidden_word') {
+          m.rotation.y = Math.PI / 4 + t * 0.55 + u.phase;
+          m.rotation.z = Math.sin(t * 0.8 + u.phase) * 0.1;
+        } else if (gameMode === 'word_scramble') {
+          m.rotation.y = Math.PI / 4 + Math.sin(t * 0.7 + u.phase) * 0.55;
+          m.rotation.z = (i % 2 === 0 ? 0.18 : -0.18) + Math.sin(t * 1.1 + u.phase) * 0.14;
+        } else if (gameMode === 'vi_to_en') {
+          m.rotation.y = Math.PI / 4 + (i === 1 || i === 2 ? t * 0.9 : Math.sin(t * 0.6 + u.phase) * 0.5);
+          m.rotation.x = Math.sin(t * 0.6 + u.phase) * 0.15;
+        } else {
+          // Quay chậm qua lại quanh hướng camera để luôn nhìn rõ mặt hình
+          m.rotation.y = Math.PI / 4 + Math.sin(t * 0.6 + u.phase) * 0.6;
+          m.rotation.x = Math.sin(t * 0.5 + u.phase) * 0.12;
+        }
       });
 
       updatePodiumGroup(podium, podiumStart === null ? 0 : t - podiumStart, isPodium);
@@ -526,12 +370,15 @@ export function ArenaBackground({ variant = 'question', heat = 0, highlight = -1
       renderer.dispose();
       canvas.remove();
     };
-  }, []);
+  }, [gameMode]);
 
   return (
-    <div ref={hostRef} aria-hidden="true" className="absolute inset-0 z-0 bg-[#eef2f9]">
+    <div ref={hostRef} aria-hidden="true" className="absolute inset-0 z-0" style={{ backgroundColor: palette.cssBg }}>
       {/* Làm dịu nền phía dưới để thẻ nội dung luôn dễ đọc */}
-      <div className="absolute inset-0 pointer-events-none z-[1] bg-[linear-gradient(180deg,rgba(238,242,249,0)_60%,rgba(238,242,249,.3)_100%)]" />
+      <div
+        className="absolute inset-0 pointer-events-none z-[1]"
+        style={{ background: `linear-gradient(180deg, rgba(255,255,255,0) 60%, ${palette.cssFade} 100%)` }}
+      />
     </div>
   );
 }

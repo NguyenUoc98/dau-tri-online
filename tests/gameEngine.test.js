@@ -292,6 +292,38 @@ test('spin wheel picks a category before each question when 2+ categories exist'
   }
 });
 
+test('spin wheel shows every category but only stops on one that still has unused questions', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-spin-deck-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'q-1', category: 'A', question: 'A1?', options: ['1', '2', '3', '4'], correctIndex: 0 },
+    { id: 'q-2', category: 'A', question: 'A2?', options: ['1', '2', '3', '4'], correctIndex: 1 },
+    { id: 'q-3', category: 'B', question: 'B1?', options: ['1', '2', '3', '4'], correctIndex: 2 }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({ lobbyEnabled: false, spinDurationSec: 4, questionDurationSec: 20 });
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => 1_000_000, autoTick: false });
+
+  try {
+    // Rút hết câu của chủ đề A trong chu kỳ hiện tại
+    questionStore.nextQuestion([], 'A', null, 'quiz');
+    questionStore.nextQuestion([], 'A', null, 'quiz');
+
+    engine.start();
+    const st = engine.getPublicState();
+    assert.deepEqual([...st.spin.categories].sort(), ['A', 'B'], 'Vòng quay vẫn phải hiện đủ chủ đề');
+    assert.equal(st.spin.category, 'B', 'Chỉ được dừng ở chủ đề còn câu chưa dùng');
+    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'U1', comment: 'A' }), false);
+    engine.skipPhase();
+    assert.equal(engine.currentQuestion.category, 'B');
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('spin wheel is skipped when spinDurationSec is 0', () => {
   const { engine, cleanup } = createFixture({ spinDurationSec: 0 });
   try {
@@ -820,9 +852,15 @@ test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and a
     assert.equal(engine.getActiveMultiplier('u4'), 1);
     assert.equal(engine.modeState.revealedCount, beforeRevealed + 1);
 
-    // Like target hits -> reveals 1 more char once
-    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 60 });
+    // Every +10 likes (wordLikeStep = 10) reveals 1 more char cumulatively (capped leaving >= 1 hidden)
+    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 6 });
+    assert.equal(engine.modeState.revealedCount, beforeRevealed + 1);
+    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 5 }); // total 11 -> +1 char
     assert.equal(engine.modeState.revealedCount, beforeRevealed + 2);
+    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 20 }); // total 31 -> +2 chars (reaches max 4/5)
+    assert.equal(engine.modeState.revealedCount, beforeRevealed + 4);
+    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 30 }); // stays capped at 4/5
+    assert.equal(engine.modeState.revealedCount, 4);
 
     // u2 answers correctly
     assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: correctAnswer }), true);
@@ -851,12 +889,12 @@ test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and a
   }
 });
 
-test('vi_to_en accepts any synonym without showing upfront blank boxes and reveals sampleHint only on helper trigger', () => {
+test('vi_to_en shows fixed-answer character tiles upfront, unlocks letters via helpers, and matches only the fixed answer', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-ve-'));
   const qFile = path.join(dir, 'questions.json');
   const sFile = path.join(dir, 'settings.json');
   fs.writeFileSync(qFile, JSON.stringify([
-    { id: 've-1', type: 'vi_to_en', category: 'Giao tiếp', promptVi: 'Kiên nhẫn', partOfSpeech: 'adj/n', acceptedAnswers: ['patient', 'patience'] }
+    { id: 've-1', type: 'vi_to_en', category: 'Tính cách', promptVi: 'Kiên nhẫn', partOfSpeech: 'adj', answer: 'patient' }
   ]));
   const questionStore = new QuestionStore(qFile);
   const settingsStore = new SettingsStore(sFile);
@@ -867,20 +905,24 @@ test('vi_to_en accepts any synonym without showing upfront blank boxes and revea
   try {
     engine.start();
     const pub = engine.getPublicState();
-    assert.equal(pub.modeState.sampleHint, null);
-    assert.equal('acceptedAnswers' in pub.question, false);
+    assert.equal(pub.question.letterCount, 7);
+    assert.equal('answer' in pub.question, false);
+    assert.equal(pub.modeState.tiles.length, 7);
+    assert.equal(pub.modeState.tiles.every(t => !t.revealed && t.char === null), true);
 
-    // Small gift reveals 1 letter of acceptedAnswers[0]
+    // Small gift reveals 1 character tile immediately
     engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.ok(engine.modeState.sampleHint.startsWith('P'));
+    assert.equal(engine.modeState.revealedCount, 1);
 
-    // Synonym "patience" still scores!
-    assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: 'PATIENCE!' }), true);
+    // Different word / synonym ("patience") is wrong and locks u1 out; exact fixed answer ("PATIENT") scores!
+    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: 'patience' }), true);
+    assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: 'PATIENT!' }), true);
     now += 20_000;
     engine.tick();
     assert.equal(engine.phase, 'REVEAL');
+    assert.equal(engine.players.get('u1').score, 0);
     assert.equal(engine.players.get('u2').score, 1000);
-    assert.deepEqual(engine.getPublicState().question.acceptedAnswers, ['patient', 'patience']);
+    assert.equal(engine.getPublicState().question.answer, 'patient');
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -925,6 +967,153 @@ test('hidden_word auto-reveals 1 character per interval and keeps >= 1 character
     engine.tick();
     assert.equal(engine.modeState.revealedCount, 2);
     assert.equal('answer' in engine.getPublicState().question, false);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('enterLobby clears modeState & pendingLetterReveals while resetMatch preserves pendingLetterReveals and SPIN clears stale question', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-lifecycle-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'ws-1', type: 'word_scramble', category: 'Động vật', answer: 'CÁ HEO', hint: 'Thú biển' },
+    { id: 'ws-2', type: 'word_scramble', category: 'Ẩm thực', answer: 'PHỞ BÒ', hint: 'Món nước' }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({
+    gameMode: 'word_scramble',
+    lobbyEnabled: false,
+    spinDurationSec: 4,
+    questionDurationSec: 20,
+    revealDurationSec: 5
+  });
+  let now = 1_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+  const progressEvents = [];
+  engine.on('mode_progress', (e) => progressEvents.push(e));
+
+  try {
+    engine.start(); // -> SPIN (2 categories)
+    assert.equal(engine.phase, 'SPIN');
+    assert.equal(engine.getPublicState().question, null);
+    assert.equal(engine.getPublicState().modeState, null);
+
+    now += 4_000;
+    engine.tick(); // -> QUESTION
+    assert.equal(engine.phase, 'QUESTION');
+    const qId = engine.currentQuestion.id;
+
+    // Small gift emits mode_progress with questionId
+    engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    assert.equal(progressEvents.length, 1);
+    assert.equal(progressEvents[0].questionId, qId);
+
+    // Move to REVEAL, queue a small gift, then resetMatch -> pendingLetterReveals survives into SPIN -> QUESTION
+    now += 20_000;
+    engine.tick();
+    assert.equal(engine.phase, 'REVEAL');
+    engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    assert.equal(engine.pendingLetterReveals, 1);
+
+    engine.resetMatch();
+    assert.equal(engine.phase, 'SPIN');
+    assert.equal(engine.getPublicState().question, null);
+    assert.equal(engine.getPublicState().modeState, null);
+    assert.equal(engine.pendingLetterReveals, 1);
+
+    now += 4_000;
+    engine.tick(); // -> QUESTION 1 of reset match
+    assert.equal(engine.phase, 'QUESTION');
+    assert.equal(engine.modeState.revealedCount, 1);
+    assert.equal(engine.pendingLetterReveals, 0);
+
+    // Queue another small gift during REVEAL, then enterLobby -> must clear modeState & pendingLetterReveals
+    now += 20_000;
+    engine.tick();
+    engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    assert.equal(engine.pendingLetterReveals, 1);
+
+    engine.enterLobby();
+    assert.equal(engine.phase, 'LOBBY');
+    assert.equal(engine.pendingLetterReveals, 0);
+    assert.equal(engine.getPublicState().modeState, null);
+    assert.equal(engine.getPublicState().question, null);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GameEngine dynamically adjusts QUESTION totalMs between short words and long proverbs, defaults hidden_word reveal to 10s, and unlocks 1 tile per +10 likes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-dyn-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'hw-short', type: 'hidden_word', category: 'Ngắn', answer: 'SỐ ĐỎ', hint: 'Tiểu thuyết' },
+    { id: 'hw-long', type: 'hidden_word', category: 'Thành ngữ', answer: 'CÓ CÔNG MÀI SẮT CÓ NGÀY NÊN KIM', hint: 'Kiên trì' }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({
+    gameMode: 'hidden_word',
+    wordDynamicDuration: true,
+    revealDurationSec: 3,
+    leaderboardDurationSec: 3,
+    lobbyEnabled: false,
+    spinDurationSec: 0,
+    questionsPerMatch: 2
+  });
+  let now = 1_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+
+  try {
+    engine.start();
+    const durationsById = {};
+    const intervalsById = {};
+
+    const recordRound = () => {
+      const pub = engine.getPublicState();
+      durationsById[pub.question.id] = pub.totalMs;
+      intervalsById[pub.question.id] = pub.hiddenRevealIntervalSec;
+      assert.equal(pub.likeTarget, 10);
+
+      // +10 likes unlocks 1 tile immediately; another +20 likes unlocks 2 more tiles!
+      assert.equal(engine.modeState.revealedCount, 0);
+      engine.handleLike({ userId: 'u1', nickname: 'An', likeCount: 10 });
+      assert.equal(engine.modeState.revealedCount, 1);
+      engine.handleLike({ userId: 'u2', nickname: 'Bình', likeCount: 20 });
+      assert.equal(engine.modeState.revealedCount, 3);
+
+      // Default 10s auto-reveal: +9.9s does not auto-flip yet, +0.1s (10s total) flips 1 more (unless 4-letter word already at 3/4 max!)
+      const beforeAuto = engine.modeState.revealedCount;
+      const canAutoFlip = engine.modeState.totalLetters - beforeAuto > 1;
+      now += 9_900;
+      engine.tick();
+      assert.equal(engine.modeState.revealedCount, beforeAuto);
+      now += 100;
+      engine.tick();
+      assert.equal(engine.modeState.revealedCount, canAutoFlip ? beforeAuto + 1 : beforeAuto);
+
+      now += pub.totalMs;
+      engine.tick(); // -> REVEAL
+      now += 3_000;
+      engine.tick(); // -> LEADERBOARD or PODIUM
+      if (engine.phase === 'LEADERBOARD') {
+        now += 3_000;
+        engine.tick(); // -> QUESTION 2
+      }
+    };
+
+    recordRound();
+    recordRound();
+
+    assert.ok(durationsById['hw-short'] <= 21_000, `Expected short word <= 21s, got ${durationsById['hw-short']}ms`);
+    assert.ok(durationsById['hw-long'] >= 45_000, `Expected long proverb >= 45s, got ${durationsById['hw-long']}ms`);
+    assert.equal(intervalsById['hw-short'], 10);
+    assert.equal(intervalsById['hw-long'], 10);
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });

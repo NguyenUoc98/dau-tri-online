@@ -8,7 +8,7 @@ const LETTERS = ['A', 'B', 'C', 'D'];
 const GAME_MODE_META = [
   { id: 'quiz', label: 'Trắc nghiệm A/B/C/D', badge: 'Quiz', summary: '50/50 • x2 • x3+5s • x5+Khiên' },
   { id: 'word_scramble', label: 'Sắp xếp từ', badge: 'Ghép chữ', summary: 'Mở 1 chữ • Quà nhỏ: Mở chữ • x3 • x5' },
-  { id: 'vi_to_en', label: 'Dịch Việt → Anh', badge: 'Việt-Anh', summary: 'Gợi ý 1 chữ • Quà nhỏ: Mở chữ • x3 • x5' },
+  { id: 'vi_to_en', label: 'Dịch Việt → Anh', badge: 'Việt-Anh', summary: 'Hiện số ô chữ • Quà nhỏ: Mở chữ • x3 • x5' },
   { id: 'hidden_word', label: 'Lật ô chữ', badge: 'Ô chữ ẩn', summary: 'Tự lật theo giây • Quà nhỏ: Mở chữ • x3 • x5' }
 ];
 
@@ -22,16 +22,8 @@ function makeEmptyQuestion(type = 'quiz', category = 'Kiến thức chung') {
     answer: '',
     hint: '',
     promptVi: '',
-    partOfSpeech: '',
-    acceptedAnswersText: ''
+    partOfSpeech: ''
   };
-}
-
-function parseAcceptedAnswersInput(raw) {
-  return String(raw || '')
-    .split(/[,\n|]/)
-    .map(s => s.trim())
-    .filter(Boolean);
 }
 
 async function api(url, opts = {}) {
@@ -67,6 +59,7 @@ export default function AdminPage() {
   const [searchQ, setSearchQ] = useState('');
   const [questionModeFilter, setQuestionModeFilter] = useState('all');
   const [editingVoiceMode, setEditingVoiceMode] = useState('quiz');
+  const [ttsLocalStatus, setTtsLocalStatus] = useState(null);
   const [deletedLiveIds, setDeletedLiveIds] = useState(() => new Set());
   const [toast, setToast] = useState(null);
 
@@ -84,9 +77,19 @@ export default function AdminPage() {
     setTimeout(() => setToast(prev => (prev?.msg === msg ? null : prev)), 2800);
   };
 
+  const refreshTtsStatus = async () => {
+    try {
+      const st = await api('/api/tts/status');
+      setTtsLocalStatus(st?.local || null);
+    } catch {
+      setTtsLocalStatus(null);
+    }
+  };
+
   const loadAll = async () => {
     try {
       const [st, qd] = await Promise.all([api('/api/state'), api('/api/questions')]);
+      void refreshTtsStatus();
       setTiktok(st.tiktok);
       setGame(st.game);
       setSettings(st.settings);
@@ -234,9 +237,7 @@ export default function AdminPage() {
         category: form.category,
         promptVi: form.promptVi,
         partOfSpeech: form.partOfSpeech || '',
-        acceptedAnswers: Array.isArray(form.acceptedAnswers)
-          ? form.acceptedAnswers
-          : parseAcceptedAnswersInput(form.acceptedAnswersText)
+        answer: form.answer
       };
     }
     return {
@@ -340,8 +341,7 @@ export default function AdminPage() {
       q.question,
       q.answer,
       q.hint,
-      q.promptVi,
-      ...(q.acceptedAnswers || [])
+      q.promptVi
     ].filter(Boolean).join(' ').toLowerCase();
     return haystack.includes(needle);
   });
@@ -480,7 +480,9 @@ export default function AdminPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Đang phát live ({game.phase})</span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                          Đang phát live ({game.phase}{game.phase === 'QUESTION' && game.totalMs ? ` • ${Math.round(game.totalMs / 1000)}s` : ''})
+                        </span>
                         <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300">{liveType}</span>
                         <span className="text-violet-400">{liveQ.category} • {liveQ.id}</span>
                       </div>
@@ -501,7 +503,7 @@ export default function AdminPage() {
                             “{liveQ.promptVi}” {liveQ.partOfSpeech ? `(${liveQ.partOfSpeech})` : ''}
                           </div>
                           <div className="text-xs text-emerald-400 font-bold mt-1">
-                            Đáp án: {(liveFullQ?.acceptedAnswers || liveQ.acceptedAnswers || []).join(' | ') || '—'}
+                            Đáp án: {liveFullQ?.answer || liveQ.answer || '—'}
                           </div>
                         </>
                       ) : (
@@ -632,6 +634,12 @@ export default function AdminPage() {
                     <input
                       value={simWordComment}
                       onChange={e => setSimWordComment(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && simWordComment.trim()) {
+                          handleSimulate('comment', { nickname: simName.trim() || undefined, comment: simWordComment.trim() });
+                          setSimWordComment('');
+                        }
+                      }}
                       placeholder={activeGameMode === 'vi_to_en' ? 'Gõ từ tiếng Anh...' : 'Gõ từ khóa đáp án...'}
                       className="flex-1 bg-[#0c0f1a] border border-slate-700 rounded-lg px-3 py-1.5 text-xs"
                     />
@@ -650,11 +658,17 @@ export default function AdminPage() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => handleSimulate('like', { likeCount: 25 })} className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  <Heart className="w-3.5 h-3.5 text-rose-400" /> +25 Tim
+                <button
+                  onClick={() => handleSimulate('like', { likeCount: activeGameMode === 'quiz' ? 25 : Math.max(1, Math.floor((settings?.wordLikeStep ?? 10) / 2)) })}
+                  className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  <Heart className="w-3.5 h-3.5 text-rose-400" /> +{activeGameMode === 'quiz' ? 25 : Math.max(1, Math.floor((settings?.wordLikeStep ?? 10) / 2))} Tim
                 </button>
-                <button onClick={() => handleSimulate('like', { likeCount: 100 })} className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  🔥 +100 Tim ({activeGameMode === 'quiz' ? '50/50' : 'Mở 1 chữ'})
+                <button
+                  onClick={() => handleSimulate('like', { likeCount: activeGameMode === 'quiz' ? 100 : (settings?.wordLikeStep ?? 10) })}
+                  className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  🔥 +{activeGameMode === 'quiz' ? 100 : (settings?.wordLikeStep ?? 10)} Tim ({activeGameMode === 'quiz' ? '50/50' : 'Mở 1 chữ'})
                 </button>
                 <button onClick={() => handleSimulate('member', { nickname: simName.trim() || undefined })} className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
                   👋 Người mới vào
@@ -727,7 +741,7 @@ export default function AdminPage() {
                   <span className="text-xs font-extrabold text-violet-300">🎯 Chế độ chơi đang chọn</span>
                   {modeSwitchBlocked && (
                     <span className="text-[11px] font-bold text-amber-300">
-                      ⚠️ Đang trong trận ({game?.phase}) — hãy Về màn chờ hoặc Reset trận trước khi đổi chế độ
+                      ⚠️ Đang trong trận ({game?.phase}) — hãy bấm "Về màn chờ" trước khi đổi chế độ
                     </span>
                   )}
                 </div>
@@ -760,14 +774,30 @@ export default function AdminPage() {
                     );
                   })}
                 </div>
+                {activeGameMode !== 'quiz' && (
+                  <label className="mt-3 flex items-start gap-2.5 text-xs text-slate-200 font-semibold bg-[#151929] border border-violet-500/30 rounded-lg px-3 py-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={settings.wordDynamicDuration !== false}
+                      onChange={e => setSettings({ ...settings, wordDynamicDuration: e.target.checked })}
+                    />
+                    <span className="leading-relaxed">
+                      ⚡ Tự co giãn thời gian hỏi theo độ dài từ / thành ngữ
+                      <span className="block text-[11px] font-normal text-slate-400 mt-0.5">
+                        Từ ngắn (~3–5 chữ): ~15–18s • Từ vừa (~7–12 chữ): ~20–30s • Cụm dài & thành ngữ (~16–32 chữ): ~36–60s.
+                      </span>
+                    </span>
+                  </label>
+                )}
                 {activeGameMode === 'hidden_word' && (
-                  <label className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-300 font-semibold bg-[#151929] border border-slate-800 rounded-lg px-3 py-2">
+                  <label className="mt-2.5 flex items-center justify-between gap-3 text-xs text-slate-300 font-semibold bg-[#151929] border border-slate-800 rounded-lg px-3 py-2">
                     <span>⏱️ Tự lật mở 1 ô chữ mỗi (giây):</span>
                     <input
                       type="number"
                       min={1}
-                      max={30}
-                      value={settings.hiddenRevealIntervalSec ?? 4}
+                      max={60}
+                      value={settings.hiddenRevealIntervalSec ?? 10}
                       onChange={e => setSettings({ ...settings, hiddenRevealIntervalSec: Number(e.target.value) })}
                       className="w-20 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2 py-1 text-slate-100 text-center font-bold"
                     />
@@ -777,7 +807,14 @@ export default function AdminPage() {
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 {[
-                  ['questionDurationSec', 'Hỏi (giây)', 5, 120],
+                  [
+                    'questionDurationSec',
+                    activeGameMode !== 'quiz' && settings.wordDynamicDuration !== false
+                      ? 'Hỏi cố định (khi tắt co giãn)'
+                      : 'Hỏi (giây)',
+                    5,
+                    120
+                  ],
                   ['revealDurationSec', 'Mở đáp án (giây)', 2, 30],
                   ['leaderboardDurationSec', 'BXH (giây)', 2, 30],
                   ['podiumDurationSec', 'Vinh danh Top 3 / Podium (giây)', 3, 60],
@@ -785,7 +822,9 @@ export default function AdminPage() {
                   ['spinDurationSec', 'Vòng quay chủ đề (giây, 0 = tắt)', 0, 30],
                   ['lobbyMinPlayers', 'Màn chờ: đủ người tự chạy (0 = chờ bấm)', 0, 10000],
                   ['questionsPerMatch', 'Số câu/trận', 1, 50],
-                  ['likeTarget', activeGameMode === 'quiz' ? 'Mốc tim 50/50' : 'Mốc tim mở 1 chữ', 5, 100000],
+                  activeGameMode === 'quiz'
+                    ? ['likeTarget', 'Mốc tim 50/50 (1 lần/câu)', 5, 100000]
+                    : ['wordLikeStep', 'Cứ +X tim mở 1 chữ', 1, 10000],
                   ['giftMediumDiamonds', 'Xu Quà vừa', 2, 10000],
                   ['giftLargeDiamonds', 'Xu Quà lớn', 5, 10000]
                 ].map(([key, label, min, max]) => (
@@ -890,22 +929,68 @@ export default function AdminPage() {
                   </p>
                 )}
 
+                <div className="bg-[#0c0f1a] border border-slate-800 rounded-xl p-3 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-extrabold text-violet-300">🎙️ Chế độ nguồn giọng đọc (Giải phóng RAM / Chạy song song)</span>
+                    <button
+                      type="button"
+                      onClick={refreshTtsStatus}
+                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full cursor-pointer ${
+                        ttsLocalStatus?.online
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                      title="Bấm để kiểm tra lại cổng CIT Voice Studio 127.0.0.1:8001"
+                    >
+                      {ttsLocalStatus?.online
+                        ? '🟢 CIT Local đang bật (8001)'
+                        : '⚪ CIT Local đang tắt (0 tốn RAM)'}
+                    </button>
+                  </div>
+                  <select
+                    value={settings.audio.ttsEngine || 'edge'}
+                    onChange={e => {
+                      const nextEngine = e.target.value;
+                      setSettings({ ...settings, audio: { ...settings.audio, ttsEngine: nextEngine } });
+                      void refreshTtsStatus();
+                    }}
+                    className="w-full bg-[#151929] border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 font-semibold"
+                  >
+                    <option value="edge">☁️ Edge Neural Online — Nhẹ máy, 0 MB RAM (Tắt hẳn CIT Local được) ⭐</option>
+                    <option value="hybrid">⚡ Song song (Local + Edge) — Điểm nhấn dùng Local, câu thường/lúc bận chạy Edge</option>
+                    <option value="local">🖥️ Ưu tiên Local CIT Voice Studio (127.0.0.1:8001 — Tự dự phòng sang Edge nếu tắt)</option>
+                    <option value="browser">🌐 Giọng hệ thống Trình duyệt (Web Speech — Siêu nhẹ, không cần mạng)</option>
+                  </select>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {(settings.audio.ttsEngine || 'edge') === 'edge' && '💡 Đang dùng 100% đám mây Edge Neural: bạn có thể tắt hẳn ứng dụng CIT Voice Studio dưới máy để giải phóng vài GB RAM.'}
+                    {settings.audio.ttsEngine === 'hybrid' && '⚡ Chế độ Song song: các câu quan trọng (Top 3, Vinh danh, Quà tặng) đọc bằng CIT Local khi rảnh; các câu thường hoặc câu gối nhau chạy song song trên Edge Online để giảm tải CPU/RAM và không bao giờ trễ nhịp.'}
+                    {settings.audio.ttsEngine === 'local' && '🖥️ Ưu tiên gọi CIT Voice Studio cổng 8001 cho mọi câu; nếu bạn tắt CIT giữa chừng, hệ thống tự chuyển sang Edge Online để không bị mất tiếng.'}
+                    {settings.audio.ttsEngine === 'browser' && '🌐 Đọc trực tiếp bằng giọng tiếng Việt có sẵn của macOS/Windows trên trình duyệt, không tốn RAM và không tốn băng thông.'}
+                  </p>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs pt-1">
                   <label className="flex flex-col gap-1 text-slate-400 font-semibold sm:col-span-2">
-                    Giọng MC chính (CIT Voice Studio)
+                    Giọng MC chính {(settings.audio.ttsEngine || 'edge') === 'edge' ? '(Tự ánh xạ Nữ Hoài My / Nam Minh)' : '(CIT Local + Ánh xạ Edge)'}
                     <select
                       value={settings.audio.ttsVoice || 'Mỹ Duyên'}
                       onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsVoice: e.target.value } })}
                       className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
                     >
-                      <option value="Mỹ Duyên">Nữ — Mỹ Duyên (Miền Nam · Đọc truyện)</option>
-                      <option value="Hải Đăng">Nam — Hải Đăng (Miền Bắc · Tự nhiên)</option>
-                      <option value="Ngọc Huyền">Nữ — Ngọc Huyền (Miền Bắc · Tự nhiên)</option>
-                      <option value="Thục Đoan">Nữ — Thục Đoan (Miền Nam · Kể chuyện)</option>
-                      <option value="Minh Triết">Nam — Minh Triết (Miền Nam · Tin tức)</option>
-                      <option value="Đức Trí">Nam — Đức Trí (Miền Nam · Đọc truyện)</option>
-                      <option value="Trúc Ly">Nữ — Trúc Ly (Miền Bắc · Tự nhiên)</option>
-                      <option value="Mai Anh">Nữ — Mai Anh (Miền Bắc · Tin tức)</option>
+                      <optgroup label="Giọng Edge Neural Online (Nhẹ máy · 0 RAM)">
+                        <option value="vi-VN-HoaiMyNeural">Nữ — Hoài My Neural (Edge Online)</option>
+                        <option value="vi-VN-NamMinhNeural">Nam — Nam Minh Neural (Edge Online)</option>
+                      </optgroup>
+                      <optgroup label="Giọng CIT Voice Studio (Tự sang Nữ/Nam Edge khi chạy Online)">
+                        <option value="Mỹ Duyên">Nữ — Mỹ Duyên (Miền Nam · Đọc truyện)</option>
+                        <option value="Hải Đăng">Nam — Hải Đăng (Miền Bắc · Tự nhiên)</option>
+                        <option value="Ngọc Huyền">Nữ — Ngọc Huyền (Miền Bắc · Tự nhiên)</option>
+                        <option value="Thục Đoan">Nữ — Thục Đoan (Miền Nam · Kể chuyện)</option>
+                        <option value="Minh Triết">Nam — Minh Triết (Miền Nam · Tin tức)</option>
+                        <option value="Đức Trí">Nam — Đức Trí (Miền Nam · Đọc truyện)</option>
+                        <option value="Trúc Ly">Nữ — Trúc Ly (Miền Bắc · Tự nhiên)</option>
+                        <option value="Mai Anh">Nữ — Mai Anh (Miền Bắc · Tin tức)</option>
+                      </optgroup>
                     </select>
                   </label>
                   <label className="flex flex-col gap-1 text-slate-400 font-semibold">
@@ -920,18 +1005,34 @@ export default function AdminPage() {
                       className="mt-1.5"
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-slate-400 font-semibold">
-                    Temperature ({settings.audio.ttsTemperature ?? 1.0})
-                    <input
-                      type="range"
-                      min="0.1"
-                      max="1.5"
-                      step="0.05"
-                      value={settings.audio.ttsTemperature ?? 1.0}
-                      onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsTemperature: Number(e.target.value) } })}
-                      className="mt-1.5"
-                    />
-                  </label>
+                  {(settings.audio.ttsEngine || 'edge') === 'edge' ? (
+                    <label className="flex flex-col gap-1 text-slate-400 font-semibold">
+                      Cao độ Edge ({settings.audio.ttsPitch || '-4%'})
+                      <select
+                        value={settings.audio.ttsPitch || '-4%'}
+                        onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsPitch: e.target.value } })}
+                        className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2 py-1.5 text-slate-100"
+                      >
+                        <option value="-8%">Trầm ấm (-8%)</option>
+                        <option value="-4%">Tự nhiên (-4%)</option>
+                        <option value="+0%">Chuẩn (0%)</option>
+                        <option value="+4%">Tươi sáng (+4%)</option>
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="flex flex-col gap-1 text-slate-400 font-semibold">
+                      Temperature CIT ({settings.audio.ttsTemperature ?? 1.0})
+                      <input
+                        type="range"
+                        min="0.1"
+                        max="1.5"
+                        step="0.05"
+                        value={settings.audio.ttsTemperature ?? 1.0}
+                        onChange={e => setSettings({ ...settings, audio: { ...settings.audio, ttsTemperature: Number(e.target.value) } })}
+                        className="mt-1.5"
+                      />
+                    </label>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
@@ -1207,7 +1308,7 @@ export default function AdminPage() {
                       <input value={newQ.promptVi} onChange={e => setNewQ({ ...newQ, promptVi: e.target.value })} placeholder="Từ tiếng Việt (VD: Kiên nhẫn)" className="col-span-2 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
                       <input value={newQ.partOfSpeech} onChange={e => setNewQ({ ...newQ, partOfSpeech: e.target.value })} placeholder="Từ loại (adj/n)" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
                     </div>
-                    <input value={newQ.acceptedAnswersText} onChange={e => setNewQ({ ...newQ, acceptedAnswersText: e.target.value })} placeholder="Các đáp án tiếng Anh chấp nhận, ngăn cách bởi dấu phẩy hoặc | (VD: patient, patience)" className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
+                    <input value={newQ.answer} onChange={e => setNewQ({ ...newQ, answer: e.target.value })} placeholder="Đáp án tiếng Anh cố định (VD: patient)" className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
                   </>
                 ) : (
                   <>
@@ -1249,7 +1350,7 @@ export default function AdminPage() {
                 </div>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
                   CSV hỗ trợ: <code>type,category,answer,hint</code> (word_scramble / hidden_word) •{' '}
-                  <code>type,category,promptVi,partOfSpeech,acceptedAnswers</code> (ngăn bằng <code>|</code>) •{' '}
+                  <code>type,category,promptVi,partOfSpeech,answer</code> (vi_to_en) •{' '}
                   hoặc <code>category,question,optionA,optionB,optionC,optionD,correct</code> (quiz).
                 </p>
                 <textarea
@@ -1305,7 +1406,7 @@ export default function AdminPage() {
                             {q.promptVi} {q.partOfSpeech ? <span className="text-slate-400">({q.partOfSpeech})</span> : null}
                           </div>
                           <div className="text-[11px] text-emerald-400 font-bold mt-1">
-                            → {(q.acceptedAnswers || []).join(' | ')}
+                            → {q.answer || q.acceptedAnswers?.[0] || ''}
                           </div>
                         </>
                       ) : (
@@ -1321,8 +1422,8 @@ export default function AdminPage() {
                           ...makeEmptyQuestion(qType, q.category),
                           ...q,
                           type: qType,
-                          options: q.options ? [...q.options] : ['', '', '', ''],
-                          acceptedAnswersText: (q.acceptedAnswers || []).join(', ')
+                          answer: q.answer || q.acceptedAnswers?.[0] || '',
+                          options: q.options ? [...q.options] : ['', '', '', '']
                         })}
                         className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg cursor-pointer"
                         title="Sửa"
@@ -1379,9 +1480,9 @@ export default function AdminPage() {
                   <input value={editingQ.partOfSpeech} onChange={e => setEditingQ({ ...editingQ, partOfSpeech: e.target.value })} placeholder="Từ loại" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
                 </div>
                 <input
-                  value={editingQ.acceptedAnswersText}
-                  onChange={e => setEditingQ({ ...editingQ, acceptedAnswersText: e.target.value, acceptedAnswers: undefined })}
-                  placeholder="Các đáp án tiếng Anh (cách nhau bằng dấu phẩy)"
+                  value={editingQ.answer || ''}
+                  onChange={e => setEditingQ({ ...editingQ, answer: e.target.value })}
+                  placeholder="Đáp án tiếng Anh cố định (VD: patient)"
                   className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2"
                 />
               </>

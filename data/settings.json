@@ -1,5 +1,9 @@
 {
-  "questionDurationSec": 30,
+  "gameMode": "quiz",
+  "wordDynamicDuration": true,
+  "wordLikeStep": 10,
+  "hiddenRevealIntervalSec": 10,
+  "questionDurationSec": 35,
   "revealDurationSec": 5,
   "leaderboardDurationSec": 15,
   "podiumDurationSec": 20,
@@ -21,6 +25,7 @@
     "sfxEnabled": true,
     "sfxVolume": 0.75,
     "ttsEnabled": true,
+    "ttsEngine": "edge",
     "ttsLevel": "normal",
     "ttsVolume": 0.85,
     "ttsVoice": "Mỹ Duyên",
@@ -41,6 +46,62 @@
       "Đừng quên bấm theo dõi kênh để giao lưu đấu trí cùng mọi người mỗi ngày nhé!",
       "Hãy chia sẻ để bạn bè cùng vào để đấu trí nhé!"
     ],
+    "modeLines": {
+      "quiz": {
+        "intermissionLines": [
+          "Nghỉ giải lao vài giây trước trận số {match} nhé! | Mọi người nhớ xem bảng chú giải trợ giúp trên màn hình để tận dụng hết các quyền lợi nhân điểm và khiên giữ chuỗi nha!",
+          "Chuẩn bị bước sang trận số {match}! | Đừng quên thả tim tiếp lửa và kích hoạt các trợ giúp đặc biệt trên màn hình cho ván mới thêm kịch tính nhé!",
+          "Trận số {match} sắp khởi tranh! | Đừng quên mở trợ giúp nhân điểm và khiên giữ chuỗi để leo top thật nhanh nhé!",
+          "Trận số {match} sắp bắt đầu rồi! | Đừng quên thả tim mở năm mươi năm mươi và kích hoạt các trợ giúp nhân hai, nhân ba, nhân năm điểm kèm khiên giữ chuỗi nhé cả nhà!"
+        ],
+        "randomMatchLines": [
+          "Nhanh tay gõ A, B, C hoặc D nhé cả nhà, trả lời càng nhanh điểm càng cao!",
+          "Thả tim đều tay để mở khóa trợ giúp năm mươi năm mươi loại hai đáp án sai nhé!",
+          "Trả lời đúng liên tiếp sẽ tích chuỗi thắng, cộng thưởng thêm tới năm mươi phần trăm điểm mỗi câu đấy!",
+          "Đừng quên bấm theo dõi kênh để giao lưu đấu trí cùng mọi người mỗi ngày nhé!",
+          "Hãy chia sẻ để bạn bè cùng vào để đấu trí nhé!"
+        ]
+      },
+      "word_scramble": {
+        "intermissionLines": [
+          "Nghỉ giải lao ít giây nhé cả nhà! Trận ghép chữ số {match} sắp bắt đầu, điểm số đã làm mới cho tất cả mọi người!",
+          "Chuẩn bị bước vào ván sắp xếp từ số {match} nào! Ai tinh mắt ghép chuẩn sẽ bứt phá lên top một ngay!",
+          "Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để không bỏ lỡ các ván giải mã từ thú vị tiếp theo!"
+        ],
+        "randomMatchLines": [
+          "Nhìn kỹ các chữ cái đang xáo trộn và gõ đáp án chuẩn nhé cả nhà, trả lời càng nhanh điểm càng cao!",
+          "Mỗi người chỉ có một lượt chốt đáp án cho mỗi câu thôi nhé, suy nghĩ thật kỹ rồi hãy bình luận!",
+          "Cả phòng cùng thả tim đều tay để khóa sẵn một chữ cái đúng vào đúng vị trí nhé!",
+          "Trả lời đúng liên tiếp sẽ tích chuỗi thắng, cộng thưởng thêm tới phần trăm điểm cực hấp dẫn đấy!"
+        ]
+      },
+      "vi_to_en": {
+        "intermissionLines": [
+          "Nghỉ giải lao ít giây nhé cả nhà! Trận dịch Việt sang Anh số {match} sắp bắt đầu, điểm đã về không cho tất cả!",
+          "Chuẩn bị bước vào trận đấu từ vựng tiếng Anh số {match} nào! Nhìn nghĩa tiếng Việt và số ô chữ để đoán thật chuẩn nhé!",
+          "Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng luyện phản xạ tiếng Anh mỗi ngày!"
+        ],
+        "randomMatchLines": [
+          "Nhìn từ tiếng Việt cùng số lượng ô chữ trên màn hình và bình luận đúng từ tiếng Anh nhé cả nhà!",
+          "Mỗi người chỉ có một lượt trả lời mỗi câu thôi nhé, đếm kỹ số ký tự và kiểm tra chính tả trước khi gửi nha!",
+          "Cả phòng cùng thả tim đều tay để lật mở một chữ cái gợi ý trên dãy ô chữ tiếng Anh nào!",
+          "Trả lời đúng nhanh và giữ chuỗi thắng liên tiếp để bứt phá lên dẫn đầu bảng xếp hạng nào!"
+        ]
+      },
+      "hidden_word": {
+        "intermissionLines": [
+          "Nghỉ giải lao ít giây nhé cả nhà! Trận lật ô chữ số {match} sắp bắt đầu, cơ hội chia đều cho tất cả!",
+          "Chuẩn bị bước vào ván đoán từ ẩn số {match} nào! Ô chữ sẽ tự mở dần theo thời gian đấy!",
+          "Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng tham gia lật ô chữ vui nhộn mỗi ngày!"
+        ],
+        "randomMatchLines": [
+          "Các ô chữ đang dần hé lộ, ai đoán ra đáp án thì bình luận ngay để giành điểm tốc độ tối đa nhé!",
+          "Mỗi bạn chỉ được chốt đáp án một lần mỗi câu thôi nhé, đoán chắc rồi hãy bình luận nha!",
+          "Cả phòng cùng thả tim đều tay để lật mở thêm một ký tự bí mật trên bảng chữ nào!",
+          "Ai đang giữ chuỗi thắng đừng để đứt mạch nhé, cơ hội lội ngược dòng luôn rộng mở!"
+        ]
+      }
+    },
     "randomLineEveryQuestions": 3
   }
 }

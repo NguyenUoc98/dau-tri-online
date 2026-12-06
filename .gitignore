@@ -4,3 +4,4 @@ dist/
 .superpowers/
 *.log
 data/alerts.json
+data/question-decks.json

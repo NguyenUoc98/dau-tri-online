@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { GAME_MODES } from './settingsStore.js';
+import { normalizeVietnamese, normalizeEnglish } from './gameModes.js';
 
 const VALID_TYPES = new Set(GAME_MODES);
 
@@ -38,6 +39,9 @@ export function validateQuestion(raw) {
     if (!answer || nonSpace.length < 2 || answer.length > 40) {
       return { ok: false, error: 'Đáp án từ khóa phải dài từ 2 đến 40 ký tự' };
     }
+    if (!normalizeVietnamese(answer).replace(/\s+/g, '')) {
+      return { ok: false, error: 'Đáp án từ khóa phải chứa chữ cái hoặc số hợp lệ' };
+    }
     const hint = String(raw.hint ?? '').trim();
     const prefix = type === 'word_scramble' ? 'ws' : 'hw';
     return {
@@ -58,22 +62,17 @@ export function validateQuestion(raw) {
       return { ok: false, error: 'Từ/cụm từ tiếng Việt không được để trống' };
     }
     const partOfSpeech = String(raw.partOfSpeech ?? '').trim();
-    const rawAnswers = Array.isArray(raw.acceptedAnswers)
-      ? raw.acceptedAnswers
-      : typeof raw.acceptedAnswers === 'string'
-        ? raw.acceptedAnswers.split('|')
-        : [];
-    const seen = new Set();
-    const acceptedAnswers = [];
-    for (const item of rawAnswers) {
-      const s = String(item ?? '').trim();
-      if (s && !seen.has(s.toLowerCase())) {
-        seen.add(s.toLowerCase());
-        acceptedAnswers.push(s);
+    let candidate = String(raw.answer ?? '').trim();
+    if (!candidate) {
+      if (Array.isArray(raw.acceptedAnswers)) {
+        candidate = String(raw.acceptedAnswers.find((x) => String(x ?? '').trim()) ?? '').trim();
+      } else if (typeof raw.acceptedAnswers === 'string') {
+        candidate = String(raw.acceptedAnswers.split('|')[0] ?? '').trim();
       }
     }
-    if (acceptedAnswers.length === 0) {
-      return { ok: false, error: 'Phải có ít nhất 1 đáp án tiếng Anh hợp lệ' };
+    const nonSpace = candidate.replace(/\s+/g, '');
+    if (!candidate || nonSpace.length < 1 || candidate.length > 40 || !normalizeEnglish(candidate).replace(/\s+/g, '')) {
+      return { ok: false, error: 'Đáp án tiếng Anh cố định phải dài 1–40 ký tự hợp lệ' };
     }
     return {
       ok: true,
@@ -83,7 +82,7 @@ export function validateQuestion(raw) {
         category,
         promptVi,
         partOfSpeech,
-        acceptedAnswers
+        answer: candidate
       }
     };
   }
@@ -165,14 +164,15 @@ export function parseCsvQuestions(csvText) {
   let startIdx = 0;
   let headerMap = null;
   const firstFields = parseCsvLine(lines[0]).map(f => f.toLowerCase());
-  if (firstFields.includes('type') || (firstFields[0] === 'category' && firstFields[1] === 'question')) {
+  const isTranslateHeader = firstFields.includes('promptvi') && (firstFields.includes('answer') || firstFields.includes('acceptedanswers'));
+  if (firstFields.includes('type') || (firstFields[0] === 'category' && firstFields[1] === 'question') || isTranslateHeader) {
     startIdx = 1;
     headerMap = new Map(firstFields.map((h, idx) => [h, idx]));
   }
 
   const readCol = (cols, name, fallbackIdx = -1) => {
-    if (headerMap && headerMap.has(name)) {
-      return cols[headerMap.get(name)] ?? '';
+    if (headerMap) {
+      return headerMap.has(name) ? (cols[headerMap.get(name)] ?? '') : '';
     }
     return fallbackIdx >= 0 ? (cols[fallbackIdx] ?? '') : '';
   };
@@ -181,7 +181,7 @@ export function parseCsvQuestions(csvText) {
     const cols = parseCsvLine(lines[i]);
     const headerType = headerMap?.has('type') ? readCol(cols, 'type').toLowerCase() : '';
     const firstColLower = (cols[0] ?? '').trim().toLowerCase();
-    const detectedType = headerType || (VALID_TYPES.has(firstColLower) ? firstColLower : 'quiz');
+    const detectedType = headerType || (isTranslateHeader ? 'vi_to_en' : (VALID_TYPES.has(firstColLower) ? firstColLower : 'quiz'));
 
     let payload;
     if (detectedType === 'word_scramble' || detectedType === 'hidden_word') {
@@ -197,19 +197,19 @@ export function parseCsvQuestions(csvText) {
       };
     } else if (detectedType === 'vi_to_en') {
       if (!headerMap && cols.length < 4) {
-        errors.push(`Dòng ${i + 1}: Thiếu cột (cần type,category,promptVi,[partOfSpeech,]acceptedAnswers)`);
+        errors.push(`Dòng ${i + 1}: Thiếu cột (cần type,category,promptVi,[partOfSpeech,]answer)`);
         continue;
       }
       const hasPos = headerMap ? headerMap.has('partofspeech') : cols.length >= 5;
-      const acceptedRaw = headerMap
-        ? readCol(cols, 'acceptedanswers')
+      const rawAns = headerMap
+        ? (readCol(cols, 'answer') || readCol(cols, 'acceptedanswers'))
         : (hasPos ? cols[4] : cols[3]);
       payload = {
         type: 'vi_to_en',
         category: readCol(cols, 'category', 1),
         promptVi: readCol(cols, 'promptvi', 2),
         partOfSpeech: hasPos ? readCol(cols, 'partofspeech', 3) : '',
-        acceptedAnswers: String(acceptedRaw ?? '').split('|').map(s => s.trim()).filter(Boolean)
+        answer: String(rawAns ?? '').split('|')[0].trim()
       };
     } else {
       const hasTypePrefix = headerMap?.has('type') || firstColLower === 'quiz';
@@ -255,11 +255,39 @@ function shuffleArray(items) {
 }
 
 export class QuestionStore {
-  constructor(filePath) {
+  constructor(filePath, deckPath = null) {
     this.filePath = filePath;
+    this.deckPath = deckPath;
     this.questions = this._load();
-    this._deck = [];
-    this._deckKey = '';
+    this._decks = this._loadDecks();
+  }
+
+  /** Bộ bài còn lại lưu theo từng khoá `gameMode::chủ đề` để restart server không xáo lại từ đầu */
+  _loadDecks() {
+    if (!this.deckPath) return new Map();
+    try {
+      if (fs.existsSync(this.deckPath)) {
+        const raw = JSON.parse(fs.readFileSync(this.deckPath, 'utf8'));
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          return new Map(Object.entries(raw)
+            .filter(([, ids]) => Array.isArray(ids))
+            .map(([key, ids]) => [key, ids.filter(id => typeof id === 'string')]));
+        }
+      }
+    } catch {
+      // File hỏng chỉ mất trí nhớ bộ bài, câu hỏi vẫn còn nguyên
+    }
+    return new Map();
+  }
+
+  _saveDecks() {
+    if (!this.deckPath) return;
+    try {
+      fs.mkdirSync(path.dirname(this.deckPath), { recursive: true });
+      fs.writeFileSync(this.deckPath, JSON.stringify(Object.fromEntries(this._decks)), 'utf8');
+    } catch {
+      // Không ghi được bộ bài thì vẫn phải chạy tiếp vòng chơi
+    }
   }
 
   _load() {
@@ -285,13 +313,18 @@ export class QuestionStore {
   }
 
   _resetDeck() {
-    this._deck = [];
-    this._deckKey = '';
+    this._decks.clear();
+    this._saveDecks();
   }
 
   _questionsForMode(gameMode = null) {
     if (!gameMode) return this.questions;
     return this.questions.filter(q => (q.type || 'quiz') === gameMode);
+  }
+
+  _poolFor(modeQuestions, filter) {
+    const pool = filter.length > 0 ? modeQuestions.filter(q => filter.includes(q.category)) : modeQuestions;
+    return pool.length > 0 ? pool : modeQuestions;
   }
 
   getAll() {
@@ -374,6 +407,38 @@ export class QuestionStore {
     return filtered.length > 0 ? filtered : all;
   }
 
+  /**
+   * Chủ đề còn câu chưa dùng trong chu kỳ hiện tại, để vòng quay không trúng chủ đề đã hết câu
+   * (trúng rồi thì buộc phải lặp lại trước khi cả kho được dùng hết). Hết sạch kho thì xào vòng mới.
+   */
+  remainingCategories(enabledCategories = [], gameMode = null) {
+    const modeQuestions = this._questionsForMode(gameMode);
+    if (modeQuestions.length === 0) return [];
+
+    const filter = Array.isArray(enabledCategories) && enabledCategories.length > 0
+      ? [...enabledCategories].sort()
+      : [];
+    const key = `${gameMode || 'ALL'}::${filter.join('|')}`;
+    const byId = new Map(modeQuestions.map(q => [q.id, q]));
+
+    const categoriesInDeck = () => {
+      const cats = new Set();
+      for (const id of this._decks.get(key) || []) {
+        const q = byId.get(id);
+        if (q) cats.add(q.category);
+      }
+      return [...cats];
+    };
+
+    let cats = categoriesInDeck();
+    if (cats.length === 0) {
+      this._decks.set(key, shuffleArray(this._poolFor(modeQuestions, filter).map(q => q.id)));
+      this._saveDecks();
+      cats = categoriesInDeck();
+    }
+    return cats;
+  }
+
   nextQuestion(enabledCategories = [], preferredCategory = null, excludeIds = null, gameMode = null) {
     const modeQuestions = this._questionsForMode(gameMode);
     if (modeQuestions.length === 0) return null;
@@ -383,22 +448,15 @@ export class QuestionStore {
       : [];
     const key = `${gameMode || 'ALL'}::${filter.join('|')}`;
     const excluded = excludeIds instanceof Set && excludeIds.size > 0 ? excludeIds : null;
+    const pool = this._poolFor(modeQuestions, filter);
 
-    const getPool = () => {
-      let pool = filter.length > 0
-        ? modeQuestions.filter(q => filter.includes(q.category))
-        : modeQuestions;
-      if (pool.length === 0) pool = modeQuestions;
-      return pool;
+    let deck = this._decks.get(key);
+    const setDeck = (ids) => {
+      deck = shuffleArray(ids);
+      this._decks.set(key, deck);
+      this._saveDecks();
     };
-
-    const refill = () => {
-      const pool = getPool();
-      this._deck = shuffleArray(pool.map(q => q.id));
-      this._deckKey = key;
-    };
-
-    if (this._deckKey !== key || this._deck.length === 0) refill();
+    if (!Array.isArray(deck) || deck.length === 0) setDeck(pool.map(q => q.id));
 
     const byId = new Map(modeQuestions.map(q => [q.id, q]));
     const isAllowed = (id, respectExclude) => {
@@ -408,44 +466,38 @@ export class QuestionStore {
     };
 
     const drawFromDeck = (cat, respectExclude) => {
-      const pos = this._deck.findIndex(id =>
+      const pos = deck.findIndex(id =>
         isAllowed(id, respectExclude) && (!cat || byId.get(id).category === cat)
       );
       if (pos === -1) return null;
-      const [id] = this._deck.splice(pos, 1);
+      const [id] = deck.splice(pos, 1);
       return structuredClone(byId.get(id));
+    };
+
+    const done = (q) => {
+      this._saveDecks();
+      return q;
     };
 
     // 1. Ưu tiên câu đúng chủ đề được quay VÀ chưa xuất hiện trong trận hiện tại
     if (preferredCategory) {
-      let picked = drawFromDeck(preferredCategory, true);
-      if (!picked) {
-        // Thử nạp thêm các câu chưa dùng của chủ đề đó (nếu bộ bài đã rút hết chủ đề này từ trận trước)
-        const unusedInCat = getPool().filter(q => q.category === preferredCategory && (!excluded || !excluded.has(q.id)));
-        if (unusedInCat.length > 0) {
-          const inDeck = new Set(this._deck);
-          const missing = shuffleArray(unusedInCat.map(q => q.id).filter(id => !inDeck.has(id)));
-          if (missing.length > 0) this._deck.push(...missing);
-          picked = drawFromDeck(preferredCategory, true);
-        }
-      }
-      if (picked) return picked;
+      const picked = drawFromDeck(preferredCategory, true);
+      if (picked) return done(picked);
     }
 
     // 2. Lấy bất kỳ câu nào chưa xuất hiện trong trận hiện tại
     let picked = drawFromDeck(null, true);
     if (!picked) {
-      const unusedAny = getPool().filter(q => !excluded || !excluded.has(q.id));
+      const unusedAny = pool.filter(q => !excluded || !excluded.has(q.id));
       if (unusedAny.length > 0) {
-        this._deck = shuffleArray(unusedAny.map(q => q.id));
-        this._deckKey = key;
+        setDeck(unusedAny.map(q => q.id));
         picked = drawFromDeck(null, true);
       }
     }
-    if (picked) return picked;
+    if (picked) return done(picked);
 
     // 3. Chỉ khi cả kho câu hỏi có tổng số câu ít hơn số câu/trận mới buộc phải xào lại toàn bộ
-    refill();
-    return drawFromDeck(preferredCategory, false) || drawFromDeck(null, false) || structuredClone(modeQuestions[0]);
+    setDeck(pool.map(q => q.id));
+    return done(drawFromDeck(preferredCategory, false) || drawFromDeck(null, false) || structuredClone(modeQuestions[0]));
   }
 }
