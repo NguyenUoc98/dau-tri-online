@@ -429,10 +429,12 @@ export function createAppServer(options = {}) {
               }
             } else if (botCrowdGifts && scale.ratio > 0 && roll >= giftStart) {
               const giftRoll = Math.random();
-              if (giftRoll < 0.65) {
+              if (giftRoll < 0.5) {
                 engine.handleGift({ ...botUser, giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
-              } else if (giftRoll < 0.9) {
+              } else if (giftRoll < 0.78) {
                 engine.handleGift({ ...botUser, giftName: 'Gấu bông', diamondCount: 25, repeatCount: 1 });
+              } else if (giftRoll < 0.92) {
+                engine.handleGift({ ...botUser, giftName: 'Khiên bảo vệ', diamondCount: 50, repeatCount: 1 });
               } else {
                 engine.handleGift({ ...botUser, giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
               }
@@ -466,7 +468,9 @@ export function createAppServer(options = {}) {
     const questionCountsByMode = {};
     for (const mode of GAME_MODES) {
       categoriesByMode[mode] = questionStore.getCategories(mode);
-      questionCountsByMode[mode] = all.filter((q) => (q.type || 'quiz') === mode).length;
+      questionCountsByMode[mode] = mode === 'mixed'
+        ? all.length
+        : all.filter((q) => (q.type || 'quiz') === mode).length;
     }
     return { categoriesByMode, questionCountsByMode, totalCount: all.length };
   }
@@ -479,7 +483,9 @@ export function createAppServer(options = {}) {
       game: engine.getPublicState(),
       tiktok: tiktok.getStatus(),
       settings: currentSettings,
-      categories: meta.categoriesByMode[currentMode] || [],
+      categories: currentMode === 'mixed'
+        ? questionStore.getCategories('mixed', currentSettings.enabledGameModes)
+        : (meta.categoriesByMode[currentMode] || []),
       categoriesByMode: meta.categoriesByMode,
       questionCountsByMode: meta.questionCountsByMode,
       questionCount: meta.totalCount,
@@ -529,24 +535,27 @@ export function createAppServer(options = {}) {
   app.put('/api/settings', (req, res) => {
     const prevSettings = settingsStore.get();
     const prevMode = prevSettings.gameMode || 'quiz';
+    const prevEnabled = JSON.stringify(prevSettings.enabledGameModes || []);
     const body = req.body || {};
     const requestedMode = body.gameMode;
-    if (requestedMode !== undefined && requestedMode !== prevMode) {
-      if (!GAME_MODES.includes(requestedMode)) {
-        return res.status(400).json({ error: `Chế độ chơi không hợp lệ: ${requestedMode}` });
-      }
-      if (engine.running && !['IDLE', 'LOBBY'].includes(engine.phase)) {
-        return res.status(409).json({
-          error: 'Không thể đổi chế độ chơi khi trận đấu đang diễn ra. Hãy quay về Sảnh chờ trước.'
-        });
-      }
+    const requestedEnabled = body.enabledGameModes;
+    const modeChanged = requestedMode !== undefined && requestedMode !== prevMode;
+    const enabledChanged = requestedEnabled !== undefined && JSON.stringify(requestedEnabled) !== prevEnabled;
+
+    if (modeChanged && !GAME_MODES.includes(requestedMode)) {
+      return res.status(400).json({ error: `Chế độ chơi không hợp lệ: ${requestedMode}` });
+    }
+    if ((modeChanged || enabledChanged) && engine.running && !['IDLE', 'LOBBY'].includes(engine.phase)) {
+      return res.status(409).json({
+        error: 'Không thể đổi chế độ chơi khi trận đấu đang diễn ra. Hãy quay về Sảnh chờ trước.'
+      });
     }
 
     const updated = settingsStore.update(body);
-    if (updated.gameMode !== prevMode) {
+    if (updated.gameMode !== prevMode || JSON.stringify(updated.enabledGameModes) !== prevEnabled) {
       engine.clearPendingModePerks();
       engine.tryResumeFromIdle();
-      pushLog('system', `Đã chuyển chế độ chơi sang: ${updated.gameMode}`);
+      pushLog('system', `Đã cập nhật chế độ chơi: ${updated.gameMode} (${updated.enabledGameModes.join(', ')})`);
     }
     broadcast('state', engine.getPublicState());
     syncBotScaling(true);

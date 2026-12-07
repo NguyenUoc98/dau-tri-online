@@ -19,7 +19,7 @@ import { ScrambleStageView } from '../components/modes/ScrambleView.jsx';
 import { TranslateStageView } from '../components/modes/TranslateView.jsx';
 import { HiddenWordStageView } from '../components/modes/HiddenWordView.jsx';
 
-const PHASE_VARIANT = { LOBBY: 'question', INTERMISSION: 'question', SPIN: 'question', QUESTION: 'question', REVEAL: 'reveal', LEADERBOARD: 'leaderboard', PODIUM: 'podium' };
+const PHASE_VARIANT = { LOBBY: 'question', INTERMISSION: 'question', SPIN: 'question', ANNOUNCE: 'question', QUESTION: 'question', REVEAL: 'reveal', LEADERBOARD: 'leaderboard', PODIUM: 'podium' };
 const RANK_STYLE = [
   { bg: '#fff2d6', fg: '#995c00' },
   { bg: '#eef1f6', fg: '#4b5873' },
@@ -27,9 +27,9 @@ const RANK_STYLE = [
 ];
 
 /** Bảng chú giải chi tiết Quà tặng & Trợ giúp theo chế độ đang chơi */
-function GiftGuideCard({ gameMode = 'quiz', likeTarget = 100, medium = 10, large = 100, delay = 0.2 }) {
+function GiftGuideCard({ gameMode = 'quiz', likeTarget = 100, medium = 10, shield = 50, large = 100, delay = 0.2 }) {
   const theme = getModeTheme(gameMode);
-  const tiers = buildGiftTiers(gameMode, medium, large);
+  const tiers = buildGiftTiers(gameMode, medium, shield, large);
   return (
     <motion.div {...rise(delay)} className="card rounded-[28px] px-7 py-5 w-full flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
@@ -38,22 +38,23 @@ function GiftGuideCard({ gameMode = 'quiz', likeTarget = 100, medium = 10, large
           Chú giải Quà tặng &amp; Trợ giúp
         </span>
         <span className="text-[17px] font-semibold" style={{ color: MUTED }}>
-          Hiệu lực ngay câu đang/sắp chơi
+          Mỗi phần quà = 1 trợ giúp · Hiệu lực ngay câu đang/sắp chơi
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="rounded-[18px] px-4 py-2.5 bg-[#fff5f5] border border-[#ffd6d7] flex items-center gap-3">
-          <span className="w-11 h-11 rounded-xl bg-white flex items-center justify-center text-[24px] shrink-0 shadow-xs">❤️</span>
-          <div className="min-w-0">
-            <div className="text-[19px] font-extrabold text-[#c4202f] leading-tight">
-              {theme.guideLikeTitle(likeTarget)}
-            </div>
-            <div className="text-[16px] font-semibold leading-snug" style={{ color: MUTED }}>
-              {theme.guideLikeDesc}
-            </div>
+      <div className="rounded-[18px] px-4 py-2.5 bg-[#fff5f5] border border-[#ffd6d7] flex items-center gap-3">
+        <span className="w-11 h-11 rounded-xl bg-white flex items-center justify-center text-[24px] shrink-0 shadow-xs">❤️</span>
+        <div className="min-w-0">
+          <div className="text-[19px] font-extrabold text-[#c4202f] leading-tight">
+            {theme.guideLikeTitle(likeTarget)}
+          </div>
+          <div className="text-[16px] font-semibold leading-snug" style={{ color: MUTED }}>
+            {theme.guideLikeDesc}
           </div>
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5">
 
         {tiers.map((t) => (
           <div
@@ -280,7 +281,11 @@ export default function PlayStage() {
               audio.startBgm(false);
             }
 
-            if (st.phase === 'QUESTION' && phaseChanged) {
+            if (st.phase === 'ANNOUNCE' && phaseChanged) {
+              setFeed([]);
+              lastSecondRef.current = -1;
+              audio.playSfx('questionStart');
+            } else if (st.phase === 'QUESTION' && phaseChanged) {
               setFeed([]);
               lastSecondRef.current = -1;
               audio.playSfx('questionStart');
@@ -396,30 +401,36 @@ export default function PlayStage() {
   const isTimeUp = isQuestion && sec === 0;
   const likes = gameState?.likes ?? 0;
   const gameMode = gameState?.gameMode || 'quiz';
-  const likeTarget = gameState?.likeTarget ?? (gameMode === 'quiz' ? 100 : 10);
+  const question = gameState?.question;
+  const activeViewMode = question?.type || (gameMode === 'mixed' ? 'quiz' : gameMode);
+  const activeRoundMode = (isQuestion || isReveal) && question?.type ? question.type : gameMode;
+  const likeTarget = gameState?.likeTarget ?? (activeRoundMode === 'quiz' ? 100 : 10);
   const likeReveals = gameState?.likeReveals ?? 0;
-  const displayLikes = gameMode === 'quiz' ? likes : (likeTarget > 0 ? likes % likeTarget : 0);
+  const displayLikes = activeRoundMode === 'quiz' ? likes : (likeTarget > 0 ? likes % likeTarget : 0);
   const likePct = likeTarget > 0
-    ? Math.min(100, ((gameMode === 'quiz' ? likes : displayLikes) / likeTarget) * 100)
+    ? Math.min(100, ((activeRoundMode === 'quiz' ? likes : displayLikes) / likeTarget) * 100)
     : 100;
   const answerCount = tick?.answerCount ?? gameState?.answerCount ?? 0;
   const isSpin = phase === 'SPIN';
   // Trong lúc quay, câu sắp tới chưa được tính vào questionNumber
   const qNum = (gameState?.questionNumber ?? 0) + (isSpin ? 1 : 0);
   const qTotal = gameState?.questionsPerMatch ?? 10;
-  const question = gameState?.question;
   const stats = gameState?.revealStats;
   const correctIdx = stats?.correctIndex ?? -1;
-  const activeViewMode = question?.type || gameMode;
   const modeTheme = getModeTheme(gameMode);
+  const roundTheme = getModeTheme(activeRoundMode);
+  const isAnnounce = phase === 'ANNOUNCE' && gameState?.announce;
+  const arenaMode = isAnnounce && gameState.announce.gameType
+    ? gameState.announce.gameType
+    : ((isQuestion || isReveal) && question?.type ? question.type : (gameMode === 'mixed' ? 'quiz' : gameMode));
 
   return (
     <StageFrame>
       <ArenaBackground
         variant={PHASE_VARIANT[phase] || 'question'}
-        gameMode={gameMode}
+        gameMode={arenaMode}
         heat={isUrgent ? 1 : isTimeUp ? 0.5 : 0}
-        highlight={isReveal && gameMode === 'quiz' ? correctIdx : -1}
+        highlight={isReveal && activeViewMode === 'quiz' ? correctIdx : -1}
         podiumPlayers={phase === 'PODIUM' ? gameState?.podium : null}
         onPodiumAnchors={handlePodiumAnchors}
       />
@@ -447,7 +458,7 @@ export default function PlayStage() {
               <Heart className="w-6 h-6 text-[#e5484d] fill-[#e5484d]" />
             </span>
             {gameState.fiftyFiftyTriggered ? (
-              <span className="text-[20px] font-bold text-[#18794e]">{modeTheme.likeHeaderDone}</span>
+              <span className="text-[20px] font-bold text-[#18794e]">{roundTheme.likeHeaderDone}</span>
             ) : (
               <>
                 <span className="num text-[24px] font-extrabold">
@@ -456,8 +467,8 @@ export default function PlayStage() {
                 <span className="block w-[64px] h-2 rounded-full bg-[#e8edf5] overflow-hidden">
                   <span className="block h-full rounded-full bg-[#e5484d] transition-[width] duration-300" style={{ width: `${likePct}%` }} />
                 </span>
-                <span className="text-[20px] font-semibold" style={{ color: MUTED }}>{modeTheme.likeHeaderPending}</span>
-                {gameMode !== 'quiz' && likeReveals > 0 && (
+                <span className="text-[20px] font-semibold" style={{ color: MUTED }}>{roundTheme.likeHeaderPending}</span>
+                {activeRoundMode !== 'quiz' && likeReveals > 0 && (
                   <span className="pill pill-green h-7 px-2.5 text-[16px] font-extrabold num">+{likeReveals}</span>
                 )}
               </>
@@ -526,15 +537,17 @@ export default function PlayStage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, scale: 0.96 }}
-              className="flex flex-col justify-center h-full"
+              className={`flex flex-col ${gameMode === 'mixed' ? 'justify-start pt-6' : 'justify-center'} h-full`}
             >
               <ModeLobbyScreen
                 gameMode={gameMode}
+                enabledGameModes={gameState?.enabledGameModes}
                 lobby={gameState.lobby}
                 matchNumber={gameState.matchNumber}
                 likeTarget={likeTarget}
                 remainingMs={gameState.remainingMs}
                 medium={gameState?.giftMediumDiamonds ?? 10}
+                shield={gameState?.giftShieldDiamonds ?? 50}
                 large={gameState?.giftLargeDiamonds ?? 100}
                 hiddenRevealIntervalSec={gameState?.hiddenRevealIntervalSec ?? 10}
                 onCountTick={() => audioRef.current?.playSfx('tick')}
@@ -678,6 +691,7 @@ export default function PlayStage() {
                 gameMode={gameMode}
                 likeTarget={likeTarget}
                 medium={gameState?.giftMediumDiamonds ?? 10}
+                shield={gameState?.giftShieldDiamonds ?? 50}
                 large={gameState?.giftLargeDiamonds ?? 100}
                 delay={0.22}
               />
@@ -705,6 +719,69 @@ export default function PlayStage() {
               />
             </motion.div>
           )}
+
+          {isAnnounce && (() => {
+            const ann = gameState.announce;
+            const annTheme = getModeTheme(ann.gameType);
+            const annCue = ann.gameType === 'word_scramble'
+              ? 'Nhìn các chữ cái xáo trộn và gõ từ khóa hoàn chỉnh!'
+              : ann.gameType === 'vi_to_en'
+                ? 'Nhìn nghĩa tiếng Việt + số ô chữ và gõ từ tiếng Anh!'
+                : ann.gameType === 'hidden_word'
+                  ? 'Các ô chữ tự mở dần — đoán càng sớm điểm càng cao!'
+                  : 'Comment A, B, C, D hoặc 1, 2, 3, 4 ngay khi câu hỏi hiện ra!';
+            const annDurSec = Math.max(1, Math.round((gameState.totalMs || 3000) / 1000));
+            return (
+              <motion.div
+                key={`announce-${gameState.matchNumber}-${ann.questionNumber}-${ann.gameType}`}
+                initial={{ opacity: 0, scale: 0.9, y: 24 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 1.04, y: -16 }}
+                transition={{ type: 'spring', stiffness: 280, damping: 22 }}
+                className="flex flex-col justify-center items-center h-full"
+              >
+                <div
+                  className="card na-sheen rounded-[36px] px-11 py-10 w-full flex flex-col gap-6 border-2"
+                  style={{ background: annTheme.heroBg, borderColor: annTheme.accentBorder }}
+                >
+                  <div className="flex items-center justify-between gap-6">
+                    <div className="flex flex-col gap-3 min-w-0">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="pill h-10 px-4 text-[21px] font-black text-white" style={{ background: annTheme.accent }}>
+                          Câu {ann.questionNumber}/{qTotal}
+                        </span>
+                        <span className="pill h-10 px-4 text-[21px] font-bold" style={{ background: annTheme.accentSoft, color: annTheme.accentDark }}>
+                          Chủ đề: {ann.category}
+                        </span>
+                      </div>
+                      <span className="text-[20px] font-extrabold uppercase tracking-[1.5px]" style={{ color: annTheme.accentDark }}>
+                        Thể loại tiếp theo
+                      </span>
+                      <h1 className="m-0 text-[58px] font-black leading-[1.08] tracking-[-1px]" style={{ color: NAVY }}>
+                        {annTheme.label}
+                      </h1>
+                    </div>
+                    <ModeLogo gameMode={ann.gameType} />
+                  </div>
+
+                  <div className="pt-4 border-t border-[#e2e8f0]/80 flex items-center gap-3 text-[25px] font-extrabold" style={{ color: NAVY }}>
+                    <MessageCircle className="w-7 h-7 shrink-0" style={{ color: annTheme.accent }} />
+                    <span>{annCue}</span>
+                  </div>
+
+                  <div className="h-3 rounded-full bg-[#e8edf5] overflow-hidden">
+                    <motion.div
+                      initial={{ width: '100%' }}
+                      animate={{ width: '0%' }}
+                      transition={{ duration: annDurSec, ease: 'linear' }}
+                      className="h-full rounded-full"
+                      style={{ background: annTheme.accent }}
+                    />
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })()}
 
           {isQuestion && activeViewMode === 'quiz' && (
             <QuizQuestionView
@@ -843,6 +920,7 @@ export default function PlayStage() {
                 gameMode={gameMode}
                 likeTarget={likeTarget}
                 medium={gameState?.giftMediumDiamonds ?? 10}
+                shield={gameState?.giftShieldDiamonds ?? 50}
                 large={gameState?.giftLargeDiamonds ?? 100}
                 delay={0.28}
               />

@@ -25,7 +25,10 @@ test('SettingsStore migrates legacy quiz voice lines into modeLines.quiz and see
   assert.deepEqual(s.audio.modeLines.quiz.intermissionLines, ['Nghỉ giải lao quiz {match}']);
   assert.deepEqual(s.audio.modeLines.quiz.randomMatchLines, ['Gõ A, B, C hoặc D!']);
 
-  for (const mode of GAME_MODES.filter((m) => m !== 'quiz')) {
+  assert.ok(s.audio.modeLines.mixed.intermissionLines.length > 0);
+  assert.ok(s.audio.modeLines.mixed.randomMatchLines.length > 0);
+
+  for (const mode of GAME_MODES.filter((m) => m !== 'quiz' && m !== 'mixed')) {
     assert.ok(s.audio.modeLines[mode].intermissionLines.length > 0);
     assert.ok(s.audio.modeLines[mode].randomMatchLines.length > 0);
     const joined = [

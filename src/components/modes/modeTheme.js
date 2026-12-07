@@ -26,59 +26,35 @@ export const TIKTOK_GIFTS = [
   { name: 'Money Gun', emoji: '💸', d: 500 }
 ];
 
-export function buildGiftTiers(gameMode = 'quiz', medium = 10, large = 100) {
+export function buildGiftTiers(_gameMode = 'quiz', medium = 10, shield = 50, large = 100) {
   const pick = (lo, hi) => TIKTOK_GIFTS.find((g) => g.d >= lo && g.d < hi);
-  if (gameMode === 'quiz') {
-    return [
-      {
-        key: 'small',
-        gift: pick(0, medium),
-        label: 'Quà nhỏ',
-        coins: '1+ xu',
-        mult: 'x2 điểm',
-        shortExtra: '',
-        detail: 'Nhân đôi điểm nếu trả lời đúng'
-      },
-      {
-        key: 'medium',
-        gift: pick(medium, large),
-        label: 'Quà vừa',
-        coins: `${medium}+ xu`,
-        mult: 'x3 điểm',
-        shortExtra: '+5 giây',
-        detail: 'Nhân 3 điểm & thêm 5 giây suy nghĩ'
-      },
-      {
-        key: 'large',
-        gift: pick(large, Infinity),
-        label: 'Quà lớn',
-        coins: `${large}+ xu`,
-        mult: 'x5 điểm',
-        shortExtra: '🛡️ Giữ chuỗi',
-        detail: 'Nhân 5 điểm + Khiên bảo vệ chuỗi',
-        hot: true
-      }
-    ];
-  }
-
   return [
     {
       key: 'small',
       gift: pick(0, medium),
       label: 'Quà nhỏ',
       coins: '1+ xu',
-      mult: 'Mở 1 ký tự',
+      mult: 'x2 điểm',
       shortExtra: '',
-      detail: 'Mở ngay 1 chữ cái gợi ý cho cả phòng'
+      detail: 'Nhân đôi điểm nếu trả lời đúng'
     },
     {
       key: 'medium',
-      gift: pick(medium, large),
+      gift: pick(medium, shield),
       label: 'Quà vừa',
       coins: `${medium}+ xu`,
       mult: 'x3 điểm',
       shortExtra: '',
-      detail: 'Nhân 3 điểm cho người tặng ở câu này'
+      detail: 'Nhân 3 điểm cho câu đang/sắp chơi'
+    },
+    {
+      key: 'shield',
+      gift: pick(shield, large) || { emoji: '🛡️' },
+      label: 'Quà Khiên',
+      coins: `${shield}+ xu`,
+      mult: '🛡️ Giữ chuỗi',
+      shortExtra: '',
+      detail: 'Bảo vệ chuỗi thắng nếu trả lời sai 1 câu'
     },
     {
       key: 'large',
@@ -87,13 +63,39 @@ export function buildGiftTiers(gameMode = 'quiz', medium = 10, large = 100) {
       coins: `${large}+ xu`,
       mult: 'x5 điểm',
       shortExtra: '',
-      detail: 'Nhân 5 điểm cho người tặng ở câu này',
+      detail: 'Nhân 5 điểm cho câu đang/sắp chơi',
       hot: true
     }
   ];
 }
 
 export const MODE_THEMES = {
+  mixed: {
+    id: 'mixed',
+    label: 'Đấu Trí Online',
+    shortLabel: 'Đấu Trí',
+    accent: '#6366f1',
+    accentSecondary: '#ec4899',
+    accentDark: '#3730a3',
+    accentSoft: '#eef2ff',
+    accentBorder: '#c7d2fe',
+    heroBg: 'linear-gradient(135deg, #ffffff 0%, #f5f3ff 55%, #fdf2f8 100%)',
+    pillClass: 'pill-blue',
+    lobbyTitle: 'Đấu Trí Online',
+    lobbySubtitle: 'Trắc nghiệm · Sắp xếp từ · Dịch Việt–Anh · Lật ô chữ',
+    lobbyJoinHint: 'Comment bất kỳ hoặc thả tim để lên sân khấu Đấu Trí Online!',
+    readyBanner: '⚡ Sẵn sàng ứng biến qua cả 4 thể loại câu hỏi ngẫu nhiên!',
+    intermissionPrompt: 'Sẵn sàng chinh phục cả 4 thể loại!',
+    emptyLeaderboardPrompt: 'Chưa có ai ghi điểm — Tham gia trả lời câu hỏi ngay!',
+    commentRuleLabel: 'A–D hoặc gõ từ khóa',
+    likeTitle: '50/50 hoặc Mở chữ',
+    likeDetail: (n) => `Trắc nghiệm ${n} tim · Game chữ +10 tim`,
+    likeHeaderPending: 'trợ giúp cộng đồng',
+    likeHeaderDone: 'Đã mở tối đa trợ giúp',
+    guideLikeTitle: (n) => `Trắc nghiệm ${n} tim · Chữ +10 tim`,
+    guideLikeDesc: 'Loại 2 đáp án sai (Quiz) hoặc lật mở ngay 1 chữ cái (Game chữ)',
+    showShieldExplainer: true
+  },
   quiz: {
     id: 'quiz',
     label: 'Trắc nghiệm A/B/C/D',
@@ -144,7 +146,7 @@ export const MODE_THEMES = {
     likeHeaderDone: 'Đã mở tối đa chữ gợi ý',
     guideLikeTitle: (n) => `Mỗi +${n} tim → Khóa 1 chữ cái`,
     guideLikeDesc: 'Cứ đủ nhịp tim cộng dồn sẽ đặt sẵn 1 chữ đúng vị trí',
-    showShieldExplainer: false
+    showShieldExplainer: true
   },
   vi_to_en: {
     id: 'vi_to_en',
@@ -170,7 +172,7 @@ export const MODE_THEMES = {
     likeHeaderDone: 'Đã mở tối đa chữ gợi ý',
     guideLikeTitle: (n) => `Mỗi +${n} tim → Mở 1 chữ cái`,
     guideLikeDesc: 'Cứ đủ nhịp tim cộng dồn sẽ lật mở thêm 1 chữ tiếng Anh',
-    showShieldExplainer: false
+    showShieldExplainer: true
   },
   hidden_word: {
     id: 'hidden_word',
@@ -196,7 +198,7 @@ export const MODE_THEMES = {
     likeHeaderDone: 'Đã lật tối đa ô gợi ý',
     guideLikeTitle: (n) => `Mỗi +${n} tim → Lật 1 ô chữ`,
     guideLikeDesc: 'Cứ đủ nhịp tim cộng dồn sẽ lật mở ngay 1 ô chữ bí mật',
-    showShieldExplainer: false
+    showShieldExplainer: true
   }
 };
 

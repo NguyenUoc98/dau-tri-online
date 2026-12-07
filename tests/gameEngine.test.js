@@ -98,8 +98,10 @@ test('scoring applies speed bonus, streak multiplier capped at 1.5x, and gift mu
     advance(5_000); // -> LEADERBOARD
     advance(6_000); // -> QUESTION 2
 
-    // Large gift (x5 + Streak Shield) answered immediately (0ms elapsed => 1000 * 1.1 * 5 = 5500)
+    // Large gift (x5 only, NO shield) + Shield gift (separate 50-diamond tier)
     engine.handleGift({ userId: 'u1', nickname: 'Lan', avatar: '', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
+    assert.equal(engine.players.get('u1').streakShields, 0);
+    engine.handleGift({ userId: 'u1', nickname: 'Lan', avatar: '', giftName: 'Khiên', diamondCount: 50, repeatCount: 1 });
     engine.handleComment({ userId: 'u1', nickname: 'Lan', avatar: '', comment: letters[engine.currentQuestion.correctIndex] });
     advance(20_000); // -> REVEAL
     assert.equal(engine.players.get('u1').score, 1500 + 5500);
@@ -144,20 +146,23 @@ test('50/50 likes removes exactly 2 wrong options once per question and never re
   }
 });
 
-test('medium gift extends question timer by +5s once and queues multiplier if sent during REVEAL', () => {
+test('unified 4-tier gifts apply x2/x3/shield/x5 without +5s extension and queue multipliers during REVEAL', () => {
   const { engine, advance, cleanup } = createFixture();
   try {
     engine.start();
     const initialEnd = engine.phaseEndsAt;
+    // Medium gift gives x3 ONLY (no +5s time extension!)
     engine.handleGift({ userId: 'u1', nickname: 'Nam', avatar: '', giftName: 'Gấu', diamondCount: 25, repeatCount: 1 });
-    assert.equal(engine.phaseEndsAt, initialEnd + 5000);
+    assert.equal(engine.phaseEndsAt, initialEnd);
+    assert.equal(engine.getActiveMultiplier('u1'), 3);
 
-    // Second medium gift on same question does not add another +5s
-    engine.handleGift({ userId: 'u2', nickname: 'Hoa', avatar: '', giftName: 'Gấu', diamondCount: 25, repeatCount: 1 });
-    assert.equal(engine.phaseEndsAt, initialEnd + 5000);
+    // Shield gift gives streakShield ONLY (multiplier remains 1)
+    engine.handleGift({ userId: 'u2', nickname: 'Hoa', avatar: '', giftName: 'Khiên', diamondCount: 50, repeatCount: 1 });
+    assert.equal(engine.getActiveMultiplier('u2'), 1);
+    assert.equal(engine.players.get('u2').streakShields, 1);
 
     // Move to REVEAL and send a gift -> queued for next question
-    advance(25_000);
+    advance(20_000);
     assert.equal(engine.phase, 'REVEAL');
     engine.handleGift({ userId: 'u3', nickname: 'An', avatar: '', giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
     advance(5_000); // LEADERBOARD
@@ -226,26 +231,28 @@ test('member join voice announcements throttle with cooldown and batch multiple 
   }
 });
 
-test('gifts during PODIUM carry over into next match, pause protects +5s gift, and IDLE recovers when questions return', () => {
+test('gifts during PODIUM carry over into next match, pause blocks comments, and IDLE recovers when questions return', () => {
   const { engine, advance, cleanup } = createFixture({ questionsPerMatch: 1 });
   try {
     engine.start();
 
-    // Pause during QUESTION: comments ignored, medium gift extends pausedRemainingMs
+    // Pause during QUESTION: comments ignored, medium gift sets multiplier without extending timer
     engine.pause();
     const acceptedWhilePaused = engine.handleComment({ userId: 'u1', nickname: 'A', comment: 'A' });
     assert.equal(acceptedWhilePaused, false);
     engine.handleGift({ userId: 'u1', nickname: 'A', giftName: 'Gấu', diamondCount: 25, repeatCount: 1 });
     engine.resume();
-    assert.equal(engine.getPublicState().remainingMs, 25_000);
+    assert.equal(engine.getPublicState().remainingMs, 20_000);
+    assert.equal(engine.getActiveMultiplier('u1'), 3);
 
     // Advance to PODIUM
-    advance(25_000); // REVEAL
+    advance(20_000); // REVEAL
     advance(5_000);  // PODIUM
     assert.equal(engine.phase, 'PODIUM');
 
-    // Send Large gift during PODIUM -> must survive transition into Match 2
+    // Send Large gift (x5) + Shield gift during PODIUM -> must survive transition into Match 2
     engine.handleGift({ userId: 'u9', nickname: 'Linh', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
+    engine.handleGift({ userId: 'u9', nickname: 'Linh', giftName: 'Khiên', diamondCount: 50, repeatCount: 1 });
     advance(10_000); // Match 2 QUESTION 1
     assert.equal(engine.phase, 'QUESTION');
     assert.equal(engine.matchNumber, 2);
@@ -777,7 +784,7 @@ test('LEADERBOARD voice commentary calls out rank overtakes, jumps, and score mu
     engine.handleComment({ userId: 'u_minh', nickname: 'Minh', comment: c2 });
     advance(500);
     engine.handleComment({ userId: 'u_phong', nickname: 'Phong', comment: c2 });
-    advance(14_500); // REVEAL Q2 (10s + 5s from medium gift)
+    advance(9_500); // REVEAL Q2 (10s round, no +5s from medium gift)
     advance(2_000); // LEADERBOARD Q2
 
     const lbVoices = voices.filter(v => v.category === 'leaderboard');
@@ -846,19 +853,24 @@ test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and a
     assert.equal(engine.getActiveMultiplier('u3'), 5);
     assert.equal(engine.players.get('u3').streakShields, 0);
 
-    // u4 gets Small gift -> reveals 1 char immediately (NO x2 points)
+    // u4 gets Small gift -> x2 points (no letter reveal; letters unlock by +10 likes)
     const beforeRevealed = engine.modeState.revealedCount;
     engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.equal(engine.getActiveMultiplier('u4'), 1);
-    assert.equal(engine.modeState.revealedCount, beforeRevealed + 1);
+    assert.equal(engine.getActiveMultiplier('u4'), 2);
+    assert.equal(engine.modeState.revealedCount, beforeRevealed);
 
-    // Every +10 likes (wordLikeStep = 10) reveals 1 more char cumulatively (capped leaving >= 1 hidden)
-    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 6 });
+    // u5 gets Shield gift -> streakShields = 1 (multiplier = 1)
+    engine.handleGift({ userId: 'u5', nickname: 'Em', giftName: 'Khiên', diamondCount: 50, repeatCount: 1 });
+    assert.equal(engine.getActiveMultiplier('u5'), 1);
+    assert.equal(engine.players.get('u5').streakShields, 1);
+
+    // Every +10 likes (wordLikeStep = 10) reveals 1 char cumulatively (capped leaving >= 1 hidden)
+    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 10 });
     assert.equal(engine.modeState.revealedCount, beforeRevealed + 1);
-    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 5 }); // total 11 -> +1 char
+    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 10 }); // total 20 -> +1 char
     assert.equal(engine.modeState.revealedCount, beforeRevealed + 2);
-    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 20 }); // total 31 -> +2 chars (reaches max 4/5)
-    assert.equal(engine.modeState.revealedCount, beforeRevealed + 4);
+    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 30 }); // total 50 -> +2 chars (reaches max 4/5)
+    assert.equal(engine.modeState.revealedCount, 4);
     engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 30 }); // stays capped at 4/5
     assert.equal(engine.modeState.revealedCount, 4);
 
@@ -871,18 +883,14 @@ test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and a
     assert.equal(engine.players.get('u2').score, 3000);
     assert.equal(engine.getPublicState().question.answer, correctAnswer);
 
-    // Small gift sent during REVEAL queues into pendingLetterReveals for next question
+    // Small gift sent during REVEAL queues x2 multiplier for next question (unified with all modes)
     engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.equal(engine.pendingLetterReveals, 1);
-    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.equal(engine.pendingLetterReveals, 2);
+    assert.equal(engine.pendingLetterReveals, 0);
 
     advance(5_000); // LEADERBOARD
-    advance(6_000); // QUESTION 2 -> queued reveals applied, capped leaving >= 1 unrevealed
+    advance(6_000); // QUESTION 2 -> u4 has x2 multiplier
     assert.equal(engine.phase, 'QUESTION');
-    assert.equal(engine.pendingLetterReveals, 0);
-    assert.equal(engine.modeState.revealedCount, 2);
-    assert.ok(engine.modeState.answerSlots.filter(s => !s.isSpace && !s.locked).length >= 1);
+    assert.equal(engine.getActiveMultiplier('u4'), 2);
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -910,18 +918,20 @@ test('vi_to_en shows fixed-answer character tiles upfront, unlocks letters via h
     assert.equal(pub.modeState.tiles.length, 7);
     assert.equal(pub.modeState.tiles.every(t => !t.revealed && t.char === null), true);
 
-    // Small gift reveals 1 character tile immediately
-    engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    // +10 likes unlocks 1 character tile immediately; Small gift gives x2 multiplier
+    engine.handleLike({ userId: 'u1', nickname: 'An', likeCount: 10 });
     assert.equal(engine.modeState.revealedCount, 1);
+    engine.handleGift({ userId: 'u2', nickname: 'Bình', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    assert.equal(engine.getActiveMultiplier('u2'), 2);
 
-    // Different word / synonym ("patience") is wrong and locks u1 out; exact fixed answer ("PATIENT") scores!
+    // Different word / synonym ("patience") is wrong and locks u1 out; exact fixed answer ("PATIENT") scores with x2!
     assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: 'patience' }), true);
     assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: 'PATIENT!' }), true);
     now += 20_000;
     engine.tick();
     assert.equal(engine.phase, 'REVEAL');
     assert.equal(engine.players.get('u1').score, 0);
-    assert.equal(engine.players.get('u2').score, 1000);
+    assert.equal(engine.players.get('u2').score, 2000);
     assert.equal(engine.getPublicState().question.answer, 'patient');
   } finally {
     engine.stop();
@@ -1006,36 +1016,27 @@ test('enterLobby clears modeState & pendingLetterReveals while resetMatch preser
     assert.equal(engine.phase, 'QUESTION');
     const qId = engine.currentQuestion.id;
 
-    // Small gift emits mode_progress with questionId
-    engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
+    // +10 likes emits mode_progress with questionId
+    engine.handleLike({ userId: 'u1', nickname: 'An', likeCount: 10 });
     assert.equal(progressEvents.length, 1);
     assert.equal(progressEvents[0].questionId, qId);
 
-    // Move to REVEAL, queue a small gift, then resetMatch -> pendingLetterReveals survives into SPIN -> QUESTION
+    // Move to REVEAL, queue a gift (x2), then resetMatch -> SPIN clears question/modeState
     now += 20_000;
     engine.tick();
     assert.equal(engine.phase, 'REVEAL');
     engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.equal(engine.pendingLetterReveals, 1);
 
     engine.resetMatch();
     assert.equal(engine.phase, 'SPIN');
     assert.equal(engine.getPublicState().question, null);
     assert.equal(engine.getPublicState().modeState, null);
-    assert.equal(engine.pendingLetterReveals, 1);
 
     now += 4_000;
     engine.tick(); // -> QUESTION 1 of reset match
     assert.equal(engine.phase, 'QUESTION');
-    assert.equal(engine.modeState.revealedCount, 1);
-    assert.equal(engine.pendingLetterReveals, 0);
 
-    // Queue another small gift during REVEAL, then enterLobby -> must clear modeState & pendingLetterReveals
-    now += 20_000;
-    engine.tick();
-    engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.equal(engine.pendingLetterReveals, 1);
-
+    // enterLobby clears modeState & pendingLetterReveals
     engine.enterLobby();
     assert.equal(engine.phase, 'LOBBY');
     assert.equal(engine.pendingLetterReveals, 0);
@@ -1114,6 +1115,207 @@ test('GameEngine dynamically adjusts QUESTION totalMs between short words and lo
     assert.ok(durationsById['hw-long'] >= 45_000, `Expected long proverb >= 45s, got ${durationsById['hw-long']}ms`);
     assert.equal(intervalsById['hw-short'], 10);
     assert.equal(intervalsById['hw-long'], 10);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mixed 4-in-1 mode announces each upcoming game type before QUESTION and draws across all 4 types in one match', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-mixed-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'q-1', type: 'quiz', category: 'Chung', question: '1+1?', options: ['1', '2', '3', '4'], correctIndex: 1 },
+    { id: 'ws-1', type: 'word_scramble', category: 'Động vật', answer: 'CÁ HEO', hint: 'Biển' },
+    { id: 've-1', type: 'vi_to_en', category: 'Cảm xúc', promptVi: 'Hạnh phúc', partOfSpeech: 'adj', answer: 'happy' },
+    { id: 'hw-1', type: 'hidden_word', category: 'Ẩm thực', answer: 'PHỞ BÒ', hint: 'Món nước' }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({
+    gameMode: 'mixed',
+    modeAnnounceDurationSec: 3,
+    lobbyEnabled: false,
+    spinDurationSec: 0,
+    questionDurationSec: 20,
+    revealDurationSec: 2,
+    leaderboardDurationSec: 2,
+    questionsPerMatch: 4,
+    likeTarget: 50,
+    wordLikeStep: 10
+  });
+  let now = 1_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+
+  try {
+    engine.start();
+    const seenTypes = new Set();
+
+    for (let i = 0; i < 4; i++) {
+      assert.equal(engine.phase, 'ANNOUNCE');
+      const annState = engine.getPublicState();
+      assert.ok(annState.announce && annState.announce.gameType);
+      assert.equal(annState.question, null);
+
+      now += 3_000;
+      engine.tick(); // -> QUESTION
+      assert.equal(engine.phase, 'QUESTION');
+      const pub = engine.getPublicState();
+      assert.equal(pub.gameMode, 'mixed');
+      const qType = pub.question.type;
+      assert.equal(qType, annState.announce.gameType);
+      seenTypes.add(qType);
+
+      if (qType === 'quiz') {
+        assert.equal(pub.likeTarget, 50);
+        assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: 'B' }), true);
+      } else {
+        assert.equal(pub.likeTarget, 10);
+        const full = questionStore.getAll().find(x => x.id === pub.question.id);
+        assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: full.answer }), true);
+      }
+
+      now += pub.totalMs;
+      engine.tick(); // -> REVEAL
+      assert.equal(engine.phase, 'REVEAL');
+      now += 2_000;
+      engine.tick(); // -> LEADERBOARD or PODIUM
+      if (engine.phase === 'LEADERBOARD') {
+        now += 2_000;
+        engine.tick(); // -> next QUESTION
+      }
+    }
+
+    assert.equal(seenTypes.size, 4, `Expected all 4 question types in 1 mixed match, got ${[...seenTypes]}`);
+    assert.equal(engine.phase, 'PODIUM');
+    assert.ok(engine.players.get('u1').score >= 4000);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mixed mode respects subset enabledGameModes and exposes it in getPublicState()', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-subset-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'q-1', type: 'quiz', category: 'Chung', question: '1+1?', options: ['1', '2', '3', '4'], correctIndex: 1 },
+    { id: 'ws-1', type: 'word_scramble', category: 'Động vật', answer: 'CÁ HEO', hint: 'Biển' },
+    { id: 've-1', type: 'vi_to_en', category: 'Cảm xúc', promptVi: 'Hạnh phúc', partOfSpeech: 'adj', answer: 'happy' },
+    { id: 'hw-1', type: 'hidden_word', category: 'Ẩm thực', answer: 'PHỞ BÒ', hint: 'Món nước' }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({
+    gameMode: 'mixed',
+    enabledGameModes: ['quiz', 'hidden_word'],
+    modeAnnounceDurationSec: 2,
+    lobbyEnabled: false,
+    spinDurationSec: 0,
+    questionDurationSec: 20,
+    revealDurationSec: 2,
+    leaderboardDurationSec: 2,
+    questionsPerMatch: 4
+  });
+  let now = 2_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+
+  try {
+    engine.start();
+    const seenTypes = new Set();
+
+    for (let i = 0; i < 4; i++) {
+      assert.equal(engine.phase, 'ANNOUNCE');
+      const annState = engine.getPublicState();
+      assert.deepEqual(annState.enabledGameModes, ['quiz', 'hidden_word']);
+      assert.ok(['quiz', 'hidden_word'].includes(annState.announce?.gameType));
+
+      now += 2_000;
+      engine.tick(); // -> QUESTION
+      assert.equal(engine.phase, 'QUESTION');
+      const pub = engine.getPublicState();
+      assert.ok(['quiz', 'hidden_word'].includes(pub.question.type));
+      seenTypes.add(pub.question.type);
+
+      now += pub.totalMs;
+      engine.tick(); // -> REVEAL
+      now += 2_000;
+      engine.tick(); // -> LEADERBOARD or PODIUM
+      if (engine.phase === 'LEADERBOARD') {
+        now += 2_000;
+        engine.tick(); // -> next ANNOUNCE
+      }
+    }
+
+    assert.deepEqual([...seenTypes].sort(), ['hidden_word', 'quiz']);
+    assert.equal(engine.phase, 'PODIUM');
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('streamDelaySec accepts late answers during REVEAL grace window, preserves streak, and rejects after grace expires', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-delay-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'q-1', type: 'quiz', category: 'Chung', question: '1+1?', options: ['1', '2', '3', '4'], correctIndex: 1 },
+    { id: 'q-2', type: 'quiz', category: 'Chung', question: '2+2?', options: ['3', '4', '5', '6'], correctIndex: 1 }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({
+    gameMode: 'quiz',
+    lobbyEnabled: false,
+    spinDurationSec: 0,
+    questionDurationSec: 10,
+    revealDurationSec: 6,
+    streamDelaySec: 4,
+    leaderboardDurationSec: 2,
+    questionsPerMatch: 2
+  });
+  let now = 3_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+
+  try {
+    engine.start();
+    assert.equal(engine.phase, 'QUESTION');
+    // Câu 1: u1 trả lời đúng để có streak = 1
+    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: 'B' }), true);
+    const scoreAfterQ1 = (() => {
+      now += 10_000;
+      engine.tick(); // -> REVEAL
+      return engine.players.get('u1').score;
+    })();
+    assert.equal(engine.players.get('u1').streak, 1);
+
+    now += 6_000;
+    engine.tick(); // -> LEADERBOARD
+    now += 2_000;
+    engine.tick(); // -> QUESTION 2
+    assert.equal(engine.phase, 'QUESTION');
+
+    // Hết giờ câu 2 -> sang REVEAL (cửa sổ độ trễ 4s mở)
+    now += 10_000;
+    engine.tick();
+    assert.equal(engine.phase, 'REVEAL');
+    // Lúc mới vào REVEAL, u1 chưa trả lời nên streak tạm bị reset về 0
+    assert.equal(engine.players.get('u1').streak, 0);
+
+    // Sau 2 giây (trong cửa sổ 4s): u1 gửi đáp án trễ -> vẫn nhận, giữ streak cũ và tăng lên 2, không có speed bonus (500 * 1.1 = 550)
+    now += 2_000;
+    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: 'B' }), true);
+    assert.equal(engine.players.get('u1').streak, 2);
+    assert.equal(engine.players.get('u1').score, scoreAfterQ1 + 550);
+    assert.equal(engine.lastRevealStats.correctCount, 1);
+
+    // Sau thêm 3 giây (tổng 5s > 4s streamDelaySec, vẫn đang REVEAL 6s): u2 gửi đáp án -> bị từ chối
+    now += 3_000;
+    assert.equal(engine.phase, 'REVEAL');
+    assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: 'B' }), false);
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });

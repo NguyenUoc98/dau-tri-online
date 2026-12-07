@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Bot, Copy, ExternalLink, Gift, Heart, Mic, Pause, Play, Plus, RefreshCw,
-  RotateCcw, Save, Search, SkipForward, Smartphone, Trash2, Upload, Users, Volume2, Wifi, WifiOff, AlertTriangle, Edit3
+  Bot, Copy, Database, ExternalLink, Gift, Heart, Mic, Pause, Play, Plus, Radio, RefreshCw,
+  RotateCcw, Save, Search, SkipForward, Sliders, Smartphone, Trash2, Upload, Users, Volume2, Wifi, WifiOff, AlertTriangle, Edit3
 } from 'lucide-react';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const GAME_MODE_META = [
-  { id: 'quiz', label: 'Trắc nghiệm A/B/C/D', badge: 'Quiz', summary: '50/50 • x2 • x3+5s • x5+Khiên' },
-  { id: 'word_scramble', label: 'Sắp xếp từ', badge: 'Ghép chữ', summary: 'Mở 1 chữ • Quà nhỏ: Mở chữ • x3 • x5' },
-  { id: 'vi_to_en', label: 'Dịch Việt → Anh', badge: 'Việt-Anh', summary: 'Hiện số ô chữ • Quà nhỏ: Mở chữ • x3 • x5' },
-  { id: 'hidden_word', label: 'Lật ô chữ', badge: 'Ô chữ ẩn', summary: 'Tự lật theo giây • Quà nhỏ: Mở chữ • x3 • x5' }
+  { id: 'mixed', label: 'Đấu Trí Online (4 trong 1)', badge: '4 trong 1', summary: 'Bốc ngẫu nhiên cả 4 game • Quà đồng nhất: x2 • x3 • 🛡️ Khiên • x5 ⭐' },
+  { id: 'quiz', label: 'Trắc nghiệm A/B/C/D', badge: 'Quiz', summary: '50/50 (Tim) • Quà: x2 • x3 • 🛡️ Khiên • x5' },
+  { id: 'word_scramble', label: 'Sắp xếp từ', badge: 'Ghép chữ', summary: '+10 tim mở chữ • Quà: x2 • x3 • 🛡️ Khiên • x5' },
+  { id: 'vi_to_en', label: 'Dịch Việt → Anh', badge: 'Việt-Anh', summary: '+10 tim mở chữ • Quà: x2 • x3 • 🛡️ Khiên • x5' },
+  { id: 'hidden_word', label: 'Lật ô chữ', badge: 'Ô chữ ẩn', summary: 'Tự lật theo giây & +10 tim mở chữ • Quà: x2 • x3 • 🛡️ Khiên • x5' }
 ];
+const QUESTION_TYPE_META = GAME_MODE_META.filter(m => m.id !== 'mixed');
 
 function makeEmptyQuestion(type = 'quiz', category = 'Kiến thức chung') {
   return {
@@ -58,6 +60,7 @@ export default function AdminPage() {
   const [voiceTestText, setVoiceTestText] = useState('^Xin chào các bạn đang xem livestream! | Hãy tham gia bình luận để giành top 1 ngay nào!');
   const [searchQ, setSearchQ] = useState('');
   const [questionModeFilter, setQuestionModeFilter] = useState('all');
+  const [activeTab, setActiveTab] = useState('live');
   const [editingVoiceMode, setEditingVoiceMode] = useState('quiz');
   const [ttsLocalStatus, setTtsLocalStatus] = useState(null);
   const [deletedLiveIds, setDeletedLiveIds] = useState(() => new Set());
@@ -195,22 +198,53 @@ export default function AdminPage() {
     }
   };
 
-  const handleSelectGameMode = async (nextMode) => {
-    if (!settings || settings.gameMode === nextMode) return;
+  const handleUpdateEnabledModes = async (nextEnabled) => {
+    if (!settings || nextEnabled.length === 0) return;
+    const nextGameMode = nextEnabled.length > 1 ? 'mixed' : nextEnabled[0];
     try {
       const updated = await api('/api/settings', {
         method: 'PUT',
-        body: JSON.stringify({ gameMode: nextMode, enabledCategories: [] })
+        body: JSON.stringify({
+          enabledGameModes: nextEnabled,
+          gameMode: nextGameMode,
+          enabledCategories: []
+        })
       });
       setSettings(updated);
-      setEditingVoiceMode(nextMode);
-      setQuestionModeFilter(nextMode);
-      setNewQ(makeEmptyQuestion(nextMode, newQ.category || 'Kiến thức chung'));
-      const modeLabel = GAME_MODE_META.find(m => m.id === nextMode)?.label || nextMode;
-      notify(`Đã chuyển sang chế độ: ${modeLabel}`);
+      setEditingVoiceMode(nextGameMode);
+      setQuestionModeFilter(nextGameMode);
+      setNewQ(makeEmptyQuestion(nextEnabled.length === 1 ? nextEnabled[0] : 'quiz', newQ.category || 'Kiến thức chung'));
+      if (nextEnabled.length === 1) {
+        const modeLabel = GAME_MODE_META.find(m => m.id === nextEnabled[0])?.label || nextEnabled[0];
+        notify(`Đã chuyển sang chế độ đơn: ${modeLabel}`);
+      } else {
+        notify(`Đã bật ${nextEnabled.length} game (Đấu Trí Online)`);
+      }
     } catch (err) {
       notify(err.message, true);
     }
+  };
+
+  const handleToggleGameMode = (modeId) => {
+    const playableIds = GAME_MODE_META.filter(m => m.id !== 'mixed').map(m => m.id);
+    const current = Array.isArray(settings?.enabledGameModes) && settings.enabledGameModes.length > 0
+      ? settings.enabledGameModes.filter(id => playableIds.includes(id))
+      : (activeGameMode === 'mixed' ? playableIds : [activeGameMode]);
+
+    if (current.includes(modeId)) {
+      if (current.length <= 1) {
+        notify('Phải chọn ít nhất 1 game để chơi!', true);
+        return;
+      }
+      handleUpdateEnabledModes(current.filter(id => id !== modeId));
+    } else {
+      handleUpdateEnabledModes(playableIds.filter(id => current.includes(id) || id === modeId));
+    }
+  };
+
+  const handleSelectAllGameModes = () => {
+    const playableIds = GAME_MODE_META.filter(m => m.id !== 'mixed').map(m => m.id);
+    handleUpdateEnabledModes(playableIds);
   };
 
   const refreshQuestionBank = async () => {
@@ -256,24 +290,6 @@ export default function AdminPage() {
       await refreshQuestionBank();
       setNewQ(makeEmptyQuestion(payload.type, newQ.category));
       notify('Đã thêm câu hỏi mới!');
-    } catch (err) {
-      notify(err.message, true);
-    }
-  };
-
-  const handleSeedStarter = async (targetMode) => {
-    try {
-      const body = targetMode && targetMode !== 'all' && targetMode !== 'quiz'
-        ? { gameMode: targetMode }
-        : {};
-      const res = await api('/api/questions/seed', {
-        method: 'POST',
-        body: JSON.stringify(body)
-      });
-      await refreshQuestionBank();
-      notify(res.added > 0
-        ? `Đã nạp ${res.added} câu hỏi mẫu!`
-        : 'Bộ câu hỏi mẫu đã có sẵn trong kho!');
     } catch (err) {
       notify(err.message, true);
     }
@@ -326,7 +342,15 @@ export default function AdminPage() {
     }
   };
 
+  const PLAYABLE_MODES = GAME_MODE_META.filter(m => m.id !== 'mixed');
   const activeGameMode = settings?.gameMode || game?.gameMode || 'quiz';
+  const selectedGameModes = Array.isArray(settings?.enabledGameModes) && settings.enabledGameModes.length > 0
+    ? settings.enabledGameModes.filter(id => PLAYABLE_MODES.some(m => m.id === id))
+    : (activeGameMode === 'mixed' ? PLAYABLE_MODES.map(m => m.id) : [activeGameMode]);
+  const hasWordModeEnabled = selectedGameModes.some(m => m !== 'quiz');
+  const hasHiddenModeEnabled = selectedGameModes.includes('hidden_word');
+  const hasQuizModeEnabled = selectedGameModes.includes('quiz');
+  const isMixedActive = selectedGameModes.length > 1;
   const modeSwitchBlocked = Boolean(game?.running && !['IDLE', 'LOBBY'].includes(game?.phase));
   const activeModeCategories = categoriesByMode[activeGameMode] || categories;
 
@@ -401,9 +425,66 @@ export default function AdminPage() {
         </div>
       )}
 
-      <main className="max-w-[1400px] mx-auto px-5 mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Column (5 cols) */}
-        <div className="lg:col-span-5 flex flex-col gap-5">
+      {/* Functional Navigation Tabs */}
+      <nav className="max-w-[1400px] mx-auto px-5 mt-4">
+        <div className="inline-flex flex-wrap gap-2 bg-[#151929] border border-slate-800 rounded-2xl p-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('live')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              activeTab === 'live'
+                ? 'bg-violet-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800/70'
+            }`}
+          >
+            <Radio className="w-4 h-4" />
+            Điều hành Live
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              tiktok.connected ? 'bg-emerald-500/25 text-emerald-200' : 'bg-slate-800 text-slate-300'
+            }`}>
+              {game?.phase || 'IDLE'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              activeTab === 'settings'
+                ? 'bg-violet-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800/70'
+            }`}
+          >
+            <Sliders className="w-4 h-4" />
+            Cài đặt Game &amp; Âm thanh
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800/80 text-violet-200">
+              {GAME_MODE_META.find(m => m.id === activeGameMode)?.badge || activeGameMode}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('questions')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              activeTab === 'questions'
+                ? 'bg-violet-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800/70'
+            }`}
+          >
+            <Database className="w-4 h-4" />
+            Kho Câu Hỏi
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800/80 text-cyan-200">
+              {questions.length.toLocaleString('vi-VN')}
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      <main className="max-w-[1400px] mx-auto px-5 mt-4">
+        {activeTab === 'live' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Left Column (6 cols): TikTok Connect + Game Loop Controls */}
+            <div className="lg:col-span-6 flex flex-col gap-5">
           {/* 1. TikTok Connect */}
           <div className="bg-[#151929] border border-slate-800 rounded-2xl p-5">
             <div className="flex items-center justify-between mb-3">
@@ -533,7 +614,10 @@ export default function AdminPage() {
               );
             })()}
           </div>
+          </div>
 
+          {/* Right Column (6 cols): Simulator, Bot Crowd & Live Event Log */}
+          <div className="lg:col-span-6 flex flex-col gap-5">
           {/* 3. Simulator & Bot Crowd */}
           <div className="bg-[#151929] border border-violet-500/50 rounded-2xl p-5 shadow-[0_0_25px_rgba(124,58,237,0.12)]">
             <div className="flex items-center justify-between mb-3">
@@ -612,7 +696,7 @@ export default function AdminPage() {
                   placeholder="Tên người xem (để trống = ngẫu nhiên)"
                   className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-3 py-1.5 text-xs mb-2"
                 />
-                {activeGameMode === 'quiz' ? (
+                {((game?.question?.type || activeGameMode) === 'quiz') ? (
                   <div className="grid grid-cols-4 gap-2">
                     {[
                       { l: 'A', cls: 'bg-[#e21b3c]' },
@@ -677,13 +761,16 @@ export default function AdminPage() {
 
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Hoa hồng', diamondCount: 1 })} className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  <Gift className="w-3.5 h-3.5 text-pink-400" /> Hoa hồng ({activeGameMode === 'quiz' ? 'x2' : 'Mở 1 chữ'})
+                  <Gift className="w-3.5 h-3.5 text-pink-400" /> Hoa hồng (x2)
                 </button>
                 <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Gấu bông', diamondCount: 25 })} className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  🧸 Gấu ({activeGameMode === 'quiz' ? 'x3 +5s' : 'x3'})
+                  🧸 Gấu (x3)
+                </button>
+                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Khiên bảo vệ', diamondCount: settings?.giftShieldDiamonds ?? 50 })} className="bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
+                  🛡️ Quà Khiên
                 </button>
                 <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Sư tử', diamondCount: 200 })} className="bg-amber-400 text-slate-950 px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer">
-                  🦁 Sư tử ({activeGameMode === 'quiz' ? 'x5 + Khiên' : 'x5'})
+                  🦁 Sư tử (x5)
                 </button>
               </div>
 
@@ -722,9 +809,11 @@ export default function AdminPage() {
             </div>
           </div>
         </div>
+          </div>
+        )}
 
-        {/* Right Column (7 cols) */}
-        <div className="lg:col-span-7 flex flex-col gap-5">
+        {activeTab === 'settings' && (
+          <div className="max-w-[1060px] mx-auto flex flex-col gap-5">
           {/* 4. Settings */}
           {settings && (
             <div className="bg-[#151929] border border-slate-800 rounded-2xl p-5">
@@ -738,31 +827,58 @@ export default function AdminPage() {
               {/* Game Mode Selector */}
               <div className="mb-4 bg-[#0c0f1a] border border-slate-800 rounded-xl p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                  <span className="text-xs font-extrabold text-violet-300">🎯 Chế độ chơi đang chọn</span>
-                  {modeSwitchBlocked && (
-                    <span className="text-[11px] font-bold text-amber-300">
-                      ⚠️ Đang trong trận ({game?.phase}) — hãy bấm "Về màn chờ" trước khi đổi chế độ
-                    </span>
-                  )}
+                  <div>
+                    <span className="text-xs font-extrabold text-violet-300">🎯 Chọn game được chơi (chọn 1 hoặc nhiều)</span>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {isMixedActive
+                        ? `Đang bật ${selectedGameModes.length}/${PLAYABLE_MODES.length} game → Đấu Trí Online (xoay vòng các game đã chọn)`
+                        : `Đang bật 1 game → Chế độ đơn (${PLAYABLE_MODES.find(m => m.id === selectedGameModes[0])?.label || selectedGameModes[0]})`}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={modeSwitchBlocked || selectedGameModes.length === PLAYABLE_MODES.length}
+                      onClick={handleSelectAllGameModes}
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-violet-500/40 bg-violet-600/20 text-violet-200 hover:bg-violet-600/30 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+                    >
+                      ✨ Chọn tất cả ({PLAYABLE_MODES.length} game)
+                    </button>
+                  </div>
                 </div>
+                {modeSwitchBlocked && (
+                  <div className="mb-2.5 text-[11px] font-bold text-amber-300">
+                    ⚠️ Đang trong trận ({game?.phase}) — hãy bấm "Về màn chờ" trước khi đổi game
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {GAME_MODE_META.map(m => {
-                    const active = activeGameMode === m.id;
+                  {PLAYABLE_MODES.map(m => {
+                    const checked = selectedGameModes.includes(m.id);
                     const count = questionCountsByMode[m.id] ?? questions.filter(q => (q.type || 'quiz') === m.id).length;
                     return (
                       <button
                         key={m.id}
                         type="button"
+                        aria-pressed={checked}
                         disabled={modeSwitchBlocked}
-                        onClick={() => handleSelectGameMode(m.id)}
+                        onClick={() => handleToggleGameMode(m.id)}
                         className={`text-left rounded-xl p-3 border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                          active
+                          checked
                             ? 'bg-violet-600/20 border-violet-400 text-white'
-                            : 'bg-[#151929] border-slate-800 text-slate-300 hover:border-slate-600'
+                            : 'bg-[#151929] border-slate-800 text-slate-400 hover:border-slate-600'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-black">{m.label}</span>
+                          <span className="flex items-center gap-2 text-xs font-black">
+                            <span className={`inline-flex items-center justify-center w-4 h-4 rounded border text-[10px] ${
+                              checked
+                                ? 'bg-violet-500 border-violet-300 text-white'
+                                : 'bg-[#0c0f1a] border-slate-600 text-transparent'
+                            }`}>
+                              ✓
+                            </span>
+                            {m.label}
+                          </span>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                             count > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
                           }`}>
@@ -774,7 +890,7 @@ export default function AdminPage() {
                     );
                   })}
                 </div>
-                {activeGameMode !== 'quiz' && (
+                {hasWordModeEnabled && (
                   <label className="mt-3 flex items-start gap-2.5 text-xs text-slate-200 font-semibold bg-[#151929] border border-violet-500/30 rounded-lg px-3 py-2.5 cursor-pointer">
                     <input
                       type="checkbox"
@@ -790,7 +906,7 @@ export default function AdminPage() {
                     </span>
                   </label>
                 )}
-                {activeGameMode === 'hidden_word' && (
+                {hasHiddenModeEnabled && (
                   <label className="mt-2.5 flex items-center justify-between gap-3 text-xs text-slate-300 font-semibold bg-[#151929] border border-slate-800 rounded-lg px-3 py-2">
                     <span>⏱️ Tự lật mở 1 ô chữ mỗi (giây):</span>
                     <input
@@ -809,24 +925,32 @@ export default function AdminPage() {
                 {[
                   [
                     'questionDurationSec',
-                    activeGameMode !== 'quiz' && settings.wordDynamicDuration !== false
+                    hasWordModeEnabled && settings.wordDynamicDuration !== false
                       ? 'Hỏi cố định (khi tắt co giãn)'
                       : 'Hỏi (giây)',
                     5,
                     120
                   ],
                   ['revealDurationSec', 'Mở đáp án (giây)', 2, 30],
+                  ['streamDelaySec', 'Độ trễ live nhận đáp án (giây, 0 = tắt)', 0, 30],
                   ['leaderboardDurationSec', 'BXH (giây)', 2, 30],
                   ['podiumDurationSec', 'Vinh danh Top 3 / Podium (giây)', 3, 60],
                   ['intermissionDurationSec', 'Chờ sang trận mới (giây, 0 = tắt)', 0, 300],
                   ['spinDurationSec', 'Vòng quay chủ đề (giây, 0 = tắt)', 0, 30],
+                  ...(isMixedActive
+                    ? [['modeAnnounceDurationSec', 'Báo loại game trước câu (giây, 0 = tắt)', 0, 10]]
+                    : []),
                   ['lobbyMinPlayers', 'Màn chờ: đủ người tự chạy (0 = chờ bấm)', 0, 10000],
                   ['questionsPerMatch', 'Số câu/trận', 1, 50],
-                  activeGameMode === 'quiz'
-                    ? ['likeTarget', 'Mốc tim 50/50 (1 lần/câu)', 5, 100000]
-                    : ['wordLikeStep', 'Cứ +X tim mở 1 chữ', 1, 10000],
-                  ['giftMediumDiamonds', 'Xu Quà vừa', 2, 10000],
-                  ['giftLargeDiamonds', 'Xu Quà lớn', 5, 10000]
+                  ...(hasQuizModeEnabled
+                    ? [['likeTarget', isMixedActive ? 'Mốc tim 50/50 (Trắc nghiệm)' : 'Mốc tim 50/50 (1 lần/câu)', 5, 100000]]
+                    : []),
+                  ...(hasWordModeEnabled
+                    ? [['wordLikeStep', isMixedActive ? 'Cứ +X tim mở 1 chữ (Game chữ)' : 'Cứ +X tim mở 1 chữ', 1, 10000]]
+                    : []),
+                  ['giftMediumDiamonds', 'Xu Quà vừa (x3)', 2, 10000],
+                  ['giftShieldDiamonds', 'Xu Quà Khiên (🛡️)', 3, 100000],
+                  ['giftLargeDiamonds', 'Xu Quà lớn (x5)', 5, 100000]
                 ].map(([key, label, min, max]) => (
                   <label key={key} className="flex flex-col justify-between gap-1 text-slate-400 font-semibold">
                     <span>{label}</span>
@@ -1189,7 +1313,7 @@ export default function AdminPage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {activeModeCategories.length === 0 ? (
-                    <span className="text-xs text-amber-300">Chưa có chủ đề nào cho chế độ này — hãy thêm câu hỏi hoặc bấm Nạp bộ mẫu bên dưới.</span>
+                    <span className="text-xs text-amber-300">Chưa có chủ đề nào cho chế độ này — hãy thêm câu hỏi ở mục Kho Câu Hỏi bên dưới.</span>
                   ) : activeModeCategories.map(cat => {
                     const checked = (settings.enabledCategories || []).includes(cat);
                     return (
@@ -1214,18 +1338,18 @@ export default function AdminPage() {
               </div>
             </div>
           )}
+          </div>
+        )}
 
+        {activeTab === 'questions' && (
+          <div className="max-w-[1240px] mx-auto flex flex-col gap-5">
           {/* 5. Question Bank */}
           <div className="bg-[#151929] border border-slate-800 rounded-2xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h2 className="font-extrabold text-sm">5. Kho Câu Hỏi Nội Bộ ({questions.length} câu)</h2>
-              <button
-                type="button"
-                onClick={() => handleSeedStarter(questionModeFilter)}
-                className="inline-flex items-center gap-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
-              >
-                ✨ Nạp bộ mẫu {questionModeFilter !== 'all' && questionModeFilter !== 'quiz' ? `(${questionModeFilter})` : '(3 chế độ mới)'}
-              </button>
+              <span className="text-xs font-semibold text-slate-400">
+                Đang hiển thị {filteredQuestions.length}/{questions.length} câu
+              </span>
             </div>
 
             {/* Mode filter tabs */}
@@ -1241,7 +1365,7 @@ export default function AdminPage() {
               >
                 Tất cả ({questions.length})
               </button>
-              {GAME_MODE_META.map(m => {
+              {QUESTION_TYPE_META.map(m => {
                 const cnt = questionCountsByMode[m.id] ?? questions.filter(q => (q.type || 'quiz') === m.id).length;
                 return (
                   <button
@@ -1275,7 +1399,7 @@ export default function AdminPage() {
                     onChange={e => setNewQ(makeEmptyQuestion(e.target.value, newQ.category))}
                     className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5"
                   >
-                    {GAME_MODE_META.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+                    {QUESTION_TYPE_META.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
                   </select>
                   <input value={newQ.category} onChange={e => setNewQ({ ...newQ, category: e.target.value })} placeholder="Chủ đề" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
                 </div>
@@ -1379,8 +1503,8 @@ export default function AdminPage() {
             </div>
 
             {/* List */}
-            <div className="max-h-[340px] overflow-y-auto space-y-2 pr-1">
-              {filteredQuestions.slice(0, 120).map(q => {
+            <div className="max-h-[65vh] overflow-y-auto space-y-2 pr-1">
+              {filteredQuestions.map(q => {
                 const qType = q.type || 'quiz';
                 return (
                   <div key={q.id} className="bg-[#101423] border border-slate-800 rounded-xl p-3 flex justify-between gap-3 items-start">
@@ -1439,7 +1563,8 @@ export default function AdminPage() {
               })}
             </div>
           </div>
-        </div>
+          </div>
+        )}
       </main>
 
       {/* Edit Question Modal */}

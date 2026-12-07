@@ -1,8 +1,14 @@
 {
-  "gameMode": "quiz",
+  "gameMode": "mixed",
+  "enabledGameModes": [
+    "quiz",
+    "word_scramble",
+    "hidden_word"
+  ],
+  "modeAnnounceDurationSec": 7,
   "wordDynamicDuration": true,
-  "wordLikeStep": 10,
-  "hiddenRevealIntervalSec": 10,
+  "wordLikeStep": 15,
+  "hiddenRevealIntervalSec": 4,
   "questionDurationSec": 35,
   "revealDurationSec": 5,
   "leaderboardDurationSec": 15,
@@ -11,10 +17,11 @@
   "lobbyEnabled": true,
   "lobbyMinPlayers": 5,
   "botZeroAtPlayers": 10,
-  "spinDurationSec": 6,
+  "spinDurationSec": 8,
   "questionsPerMatch": 20,
   "likeTarget": 50,
   "giftMediumDiamonds": 10,
+  "giftShieldDiamonds": 50,
   "giftLargeDiamonds": 99,
   "tiktokSafeMode": true,
   "enabledCategories": [],
@@ -25,8 +32,8 @@
     "sfxEnabled": true,
     "sfxVolume": 0.75,
     "ttsEnabled": true,
-    "ttsEngine": "edge",
-    "ttsLevel": "normal",
+    "ttsEngine": "local",
+    "ttsLevel": "low",
     "ttsVolume": 0.85,
     "ttsVoice": "Mỹ Duyên",
     "ttsRate": 1.35,
@@ -47,6 +54,19 @@
       "Hãy chia sẻ để bạn bè cùng vào để đấu trí nhé!"
     ],
     "modeLines": {
+      "mixed": {
+        "intermissionLines": [
+          "Nghỉ giải lao ít giây nhé cả nhà! Trận đấu tổng hợp bốn trong một số {match} sắp bắt đầu, điểm số đã về không cho tất cả!",
+          "Chuẩn bị bước vào trận số {match} với đủ bốn thử thách trắc nghiệm, ghép chữ, dịch Việt Anh và lật ô chữ nhé!",
+          "Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng chinh phục đại tiệc đấu trí bốn trong một ngay sau đây!"
+        ],
+        "randomMatchLines": [
+          "Mỗi câu là một thử thách bất ngờ từ bốn thể loại khác nhau, nhìn kỹ giao diện để trả lời thật chuẩn nhé cả nhà!",
+          "Trắc nghiệm gõ A, B, C hoặc D; còn các câu chữ thì bình luận đáp án hoàn chỉnh ngay nhé!",
+          "Đừng quên thả tim đều tay để mở trợ giúp năm mươi năm mươi hoặc lật mở chữ cái gợi ý cho cả phòng!",
+          "Giữ chuỗi thắng liên tiếp qua từng vòng để cộng thưởng thêm tới năm mươi phần trăm điểm mỗi câu đấy!"
+        ]
+      },
       "quiz": {
         "intermissionLines": [
           "Nghỉ giải lao vài giây trước trận số {match} nhé! | Mọi người nhớ xem bảng chú giải trợ giúp trên màn hình để tận dụng hết các quyền lợi nhân điểm và khiên giữ chuỗi nha!",

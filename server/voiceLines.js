@@ -61,6 +61,20 @@ export function buildLetterRevealLine(gameMode) {
   ]);
 }
 
+export function buildModeAnnounceLine(questionNumber, gameType) {
+  const label = gameType === 'word_scramble'
+    ? 'Sắp xếp từ'
+    : gameType === 'vi_to_en'
+      ? 'Dịch Việt sang Anh'
+      : gameType === 'hidden_word'
+        ? 'Lật ô chữ bí mật'
+        : 'Trắc nghiệm A, B, C, D';
+  return pickVariant(`mode_announce_${gameType}`, [
+    `Câu số ${questionNumber}: ${label}!`,
+    `Chuẩn bị câu ${questionNumber}, thể loại ${label}!`
+  ]);
+}
+
 function multiplierLabel(mult) {
   if (mult === 2) return 'nhân đôi điểm';
   if (mult === 3) return 'nhân ba điểm';

@@ -11,6 +11,7 @@ import {
   buildLobbyStartLine,
   buildIntermissionLine,
   buildJoinLine,
+  buildModeAnnounceLine,
   pickCustomLine
 } from './voiceLines.js';
 import {
@@ -68,11 +69,13 @@ export class GameEngine extends EventEmitter {
 
     this.matchNumber = 1;
     this.questionNumber = 0;
-    this.phase = 'IDLE'; // IDLE | LOBBY | SPIN | QUESTION | REVEAL | LEADERBOARD | PODIUM
+    this.phase = 'IDLE'; // IDLE | LOBBY | SPIN | ANNOUNCE | QUESTION | REVEAL | LEADERBOARD | PODIUM
     // live = đang kết nối TikTok → số người lấy theo số người xem thực tế (giảm khi có người rời live)
     // auto = đếm ngược do đủ người (không phải admin bấm) → huỷ được nếu số người tụt dưới mốc
     this.lobby = { viewers: 0, live: false, joined: new Map(), counting: false, auto: false };
     this.spin = null;
+    this.announce = null;
+    this._pendingQuestion = null;
     this.phaseStartedAt = 0;
     this.phaseEndsAt = 0;
     this.questionTotalMs = 20_000;
@@ -88,6 +91,9 @@ export class GameEngine extends EventEmitter {
     this._pausedAt = 0;
     this.matchUsedQuestionIds = new Set();
     this.answers = new Map();
+    this._answerGraceUntil = 0;
+    this._revealStreakSnapshots = new Map();
+    this._revealFastestCorrect = [];
     this.likes = 0;
     this.fiftyFiftyTriggered = false;
     this.eliminatedIndices = [];
@@ -203,7 +209,9 @@ export class GameEngine extends EventEmitter {
     this.paused = false;
     const now = this._now();
     if (this._pausedAt > 0) {
-      this._lastAutoRevealAt += Math.max(0, now - this._pausedAt);
+      const pausedMs = Math.max(0, now - this._pausedAt);
+      this._lastAutoRevealAt += pausedMs;
+      if (this._answerGraceUntil > 0) this._answerGraceUntil += pausedMs;
       this._pausedAt = 0;
     }
     if (this.phase === 'LOBBY' && !this.lobby.counting) {
@@ -255,6 +263,8 @@ export class GameEngine extends EventEmitter {
     this._prevTop3 = [];
     this._questionsUntilRandomLine = null;
     this.pendingLetterReveals = 0;
+    this.announce = null;
+    this._pendingQuestion = null;
     this.questionNumber = 0;
     this.paused = false;
     this._pausedAt = 0;
@@ -385,6 +395,8 @@ export class GameEngine extends EventEmitter {
     this._prevTop3 = [];
     this._questionsUntilRandomLine = null;
     this.lastRevealStats = null;
+    this.announce = null;
+    this._pendingQuestion = null;
     this.questionNumber = 0;
     this.matchNumber += 1;
     this.paused = false;
@@ -419,20 +431,23 @@ export class GameEngine extends EventEmitter {
 
     if (this.phase === 'QUESTION' || this.phase === 'INTERMISSION') {
       const settings = this.settingsStore.get();
-      const gameMode = settings.gameMode || 'quiz';
+      const settingsMode = settings.gameMode || 'quiz';
+      const activeMode = this.phase === 'QUESTION' && this.currentQuestion
+        ? (this.currentQuestion.type || 'quiz')
+        : settingsMode;
       const totalMs = this.phase === 'QUESTION'
         ? this.questionTotalMs
         : Math.max(1000, this.phaseEndsAt - this.phaseStartedAt);
       const remainingMs = Math.max(0, this.phaseEndsAt - now);
 
-      if (this.phase === 'QUESTION' && gameMode === 'hidden_word' && this.currentQuestion && this.modeState) {
+      if (this.phase === 'QUESTION' && activeMode === 'hidden_word' && this.currentQuestion && this.modeState) {
         const intervalMs = this._hiddenRevealIntervalMs || (Math.max(1, Number(settings.hiddenRevealIntervalSec) || 10) * 1000);
         while (now - this._lastAutoRevealAt >= intervalMs) {
           this._lastAutoRevealAt += intervalMs;
           const res = applyCharacterReveal('hidden_word', this.currentQuestion, this.modeState, 1);
           if (res.revealedCount > 0) {
             this.emit('mode_progress', {
-              gameMode,
+              gameMode: activeMode,
               questionId: this.currentQuestion.id,
               modeState: structuredClone(this.modeState)
             });
@@ -447,7 +462,7 @@ export class GameEngine extends EventEmitter {
         const elapsedMs = now - this.phaseStartedAt;
         if (elapsedMs >= 10_000 && remainingMs <= totalMs * 0.5 && remainingMs >= 5_000) {
           this._intermissionMidSpoken = true;
-          const lines = settings.audio?.modeLines?.[gameMode]?.intermissionLines
+          const lines = settings.audio?.modeLines?.[settingsMode]?.intermissionLines
             ?? settings.audio?.intermissionLines
             ?? [];
           if (lines.length >= 2) {
@@ -460,7 +475,7 @@ export class GameEngine extends EventEmitter {
         }
       }
 
-      const effectiveLikeTarget = gameMode === 'quiz'
+      const effectiveLikeTarget = activeMode === 'quiz'
         ? settings.likeTarget
         : Math.max(1, Number(settings.wordLikeStep) || 10);
       this.emit('tick', {
@@ -479,7 +494,12 @@ export class GameEngine extends EventEmitter {
     if (this.phase === 'INTERMISSION') {
       this._startNextQuestion();
     } else if (this.phase === 'SPIN') {
-      this._beginQuestion(this.spin?.category || null);
+      this._prepareAndStartQuestion(this.spin?.category || null);
+    } else if (this.phase === 'ANNOUNCE') {
+      const pending = this._pendingQuestion;
+      this._pendingQuestion = null;
+      this.announce = null;
+      this._beginQuestionWith(pending, null);
     } else if (this.phase === 'QUESTION') {
       this._enterReveal();
     } else if (this.phase === 'REVEAL') {
@@ -539,7 +559,7 @@ export class GameEngine extends EventEmitter {
     const gameMode = this.phase === 'QUESTION' && this.currentQuestion
       ? (this.currentQuestion.type || settings.gameMode || 'quiz')
       : (settings.gameMode || 'quiz');
-    const allCats = this.questionStore.getCategories(gameMode);
+    const allCats = this.questionStore.getCategories(gameMode, settings.enabledGameModes);
     if (allCats.length === 0) {
       this.phase = 'IDLE';
       this.currentQuestion = null;
@@ -557,7 +577,7 @@ export class GameEngine extends EventEmitter {
     if ((settings.spinDurationSec ?? 0) > 0 && poolCats.length >= 2) {
       // Vòng quay vẫn hiện đủ chủ đề, nhưng chỉ dừng ở chủ đề còn câu chưa dùng
       // để không lặp câu trước khi cả kho được dùng hết
-      const remaining = new Set(this.questionStore.remainingCategories(settings.enabledCategories, gameMode));
+      const remaining = new Set(this.questionStore.remainingCategories(settings.enabledCategories, gameMode, settings.enabledGameModes));
       const candidates = poolCats.map((c, i) => i).filter(i => remaining.has(poolCats[i]));
       const selectedIndex = candidates.length > 0
         ? candidates[Math.floor(Math.random() * candidates.length)]
@@ -580,18 +600,70 @@ export class GameEngine extends EventEmitter {
     this._beginQuestion(null);
   }
 
-  _beginQuestion(forcedCategory) {
+  _prepareAndStartQuestion(forcedCategory) {
     const settings = this.settingsStore.get();
-    const gameMode = this.phase === 'QUESTION' && this.currentQuestion
-      ? (this.currentQuestion.type || settings.gameMode || 'quiz')
-      : (settings.gameMode || 'quiz');
+    const settingsMode = settings.gameMode || 'quiz';
     const q = this.questionStore.nextQuestion(
       settings.enabledCategories,
       forcedCategory || null,
       this.matchUsedQuestionIds,
-      gameMode
+      settingsMode,
+      settings.enabledGameModes
     );
     this.spin = null;
+    if (!q) {
+      this.phase = 'IDLE';
+      this.currentQuestion = null;
+      this.modeState = null;
+      this.announce = null;
+      this._pendingQuestion = null;
+      this.emit('state', this.getPublicState());
+      return;
+    }
+
+    const announceSec = Number(settings.modeAnnounceDurationSec ?? 3);
+    if (settingsMode === 'mixed' && announceSec > 0) {
+      this.questionNumber += 1;
+      this._pendingQuestion = q;
+      const gameType = q.type || 'quiz';
+      this.announce = {
+        gameType,
+        category: q.category || 'Kiến thức chung',
+        questionNumber: this.questionNumber
+      };
+      this.phase = 'ANNOUNCE';
+      this.currentQuestion = null;
+      this.modeState = null;
+      this.lastRevealStats = null;
+      this.phaseStartedAt = this._now();
+      this.phaseEndsAt = this.phaseStartedAt + announceSec * 1000;
+      if (this._ttsLevel() !== 'off') {
+        this._emitVoice(buildModeAnnounceLine(this.questionNumber, gameType), 'medium', 'mode_announce');
+      }
+      this.emit('state', this.getPublicState());
+      return;
+    }
+
+    this._beginQuestionWith(q, forcedCategory);
+  }
+
+  _beginQuestion(forcedCategory) {
+    this._prepareAndStartQuestion(forcedCategory);
+  }
+
+  _beginQuestionWith(preselectedQ, forcedCategory = null) {
+    const settings = this.settingsStore.get();
+    const settingsMode = settings.gameMode || 'quiz';
+    const q = preselectedQ || this.questionStore.nextQuestion(
+      settings.enabledCategories,
+      forcedCategory || null,
+      this.matchUsedQuestionIds,
+      settingsMode,
+      settings.enabledGameModes
+    );
+    this.spin = null;
+    this.announce = null;
+    this._pendingQuestion = null;
     if (!q) {
       this.phase = 'IDLE';
       this.currentQuestion = null;
@@ -600,12 +672,15 @@ export class GameEngine extends EventEmitter {
       return;
     }
 
+    const questionMode = q.type || 'quiz';
     this.matchUsedQuestionIds.add(q.id);
-    this.questionNumber += 1;
+    if (!preselectedQ || settingsMode !== 'mixed' || Number(settings.modeAnnounceDurationSec ?? 3) <= 0) {
+      this.questionNumber += 1;
+    }
     this.currentQuestion = q;
     this.phase = 'QUESTION';
-    this.questionTotalMs = computeQuestionDurationSec(gameMode, q, settings) * 1000;
-    this._hiddenRevealIntervalMs = gameMode === 'hidden_word'
+    this.questionTotalMs = computeQuestionDurationSec(questionMode, q, settings) * 1000;
+    this._hiddenRevealIntervalMs = questionMode === 'hidden_word'
       ? computeHiddenRevealIntervalMs(q, this.questionTotalMs, settings)
       : Math.max(1, Number(settings.hiddenRevealIntervalSec) || 10) * 1000;
     this.phaseStartedAt = this._now();
@@ -623,11 +698,11 @@ export class GameEngine extends EventEmitter {
     this.timeExtendedThisQuestion = false;
     this.lastRevealStats = null;
 
-    const queuedReveals = gameMode === 'quiz' ? 0 : this.pendingLetterReveals;
-    if (gameMode !== 'quiz') {
+    const queuedReveals = questionMode === 'quiz' ? 0 : this.pendingLetterReveals;
+    if (questionMode !== 'quiz') {
       this.pendingLetterReveals = 0;
     }
-    this.modeState = createModeState(gameMode, q, queuedReveals);
+    this.modeState = createModeState(questionMode, q, queuedReveals);
 
     this.currentQuestionMultipliers = new Map(this.nextQuestionMultipliers);
     this.nextQuestionMultipliers.clear();
@@ -664,12 +739,57 @@ export class GameEngine extends EventEmitter {
     }
   }
 
+  _scoreAnswer(ans, gameMode) {
+    const player = this._ensurePlayer(ans.userId, ans.nickname, ans.avatar);
+    const isCorrect = gameMode === 'quiz'
+      ? ans.optionIndex === this.currentQuestion.correctIndex
+      : Boolean(ans.correct);
+
+    if (isCorrect) {
+      player.streak += 1;
+      player.correctCount += 1;
+      const speedRatio = this.questionTotalMs > 0
+        ? Math.max(0, Math.min(1, ans.remainingMs / this.questionTotalMs))
+        : 0;
+      const baseAndSpeed = 500 + Math.round(500 * speedRatio);
+      const streakBonus = Math.min(0.5, Math.max(0, (player.streak - 1) * 0.1));
+      const streakMultiplier = 1 + streakBonus;
+      const giftMultiplier = this.getActiveMultiplier(ans.userId);
+      const points = Math.round(baseAndSpeed * streakMultiplier * giftMultiplier * (player.isBot ? botScoreFactor(player.userId) : 1));
+
+      player.score += points;
+      player.lastDelta = points;
+      return {
+        correct: true,
+        entry: {
+          userId: player.userId,
+          nickname: player.nickname,
+          avatar: player.avatar,
+          points,
+          giftMultiplier,
+          streak: player.streak,
+          answeredAt: ans.answeredAt
+        }
+      };
+    }
+
+    if (player.streakShields > 0 && player.streak > 0) {
+      player.streakShields -= 1;
+    } else {
+      player.streak = 0;
+    }
+    return { correct: false, entry: null };
+  }
+
   _enterReveal() {
     const settings = this.settingsStore.get();
     const gameMode = this.currentQuestion?.type || settings.gameMode || 'quiz';
     this.phase = 'REVEAL';
     this.phaseStartedAt = this._now();
     this.phaseEndsAt = this.phaseStartedAt + settings.revealDurationSec * 1000;
+    const delaySec = Math.max(0, Number(settings.streamDelaySec) || 0);
+    this._answerGraceUntil = delaySec > 0 ? this.phaseStartedAt + delaySec * 1000 : 0;
+    this._revealStreakSnapshots = new Map();
 
     const counts = [0, 0, 0, 0];
     const fastestCorrect = [];
@@ -685,45 +805,21 @@ export class GameEngine extends EventEmitter {
       if (gameMode === 'quiz' && ans.optionIndex >= 0 && ans.optionIndex <= 3) {
         counts[ans.optionIndex] += 1;
       }
-      const player = this._ensurePlayer(ans.userId, ans.nickname, ans.avatar);
-      const isCorrect = gameMode === 'quiz'
-        ? ans.optionIndex === this.currentQuestion.correctIndex
-        : Boolean(ans.correct);
-
-      if (isCorrect) {
-        player.streak += 1;
-        player.correctCount += 1;
-        const speedRatio = this.questionTotalMs > 0
-          ? Math.max(0, Math.min(1, ans.remainingMs / this.questionTotalMs))
-          : 0;
-        const baseAndSpeed = 500 + Math.round(500 * speedRatio);
-        const streakBonus = Math.min(0.5, Math.max(0, (player.streak - 1) * 0.1));
-        const streakMultiplier = 1 + streakBonus;
-        const giftMultiplier = this.getActiveMultiplier(ans.userId);
-        const points = Math.round(baseAndSpeed * streakMultiplier * giftMultiplier * (player.isBot ? botScoreFactor(player.userId) : 1));
-
-        player.score += points;
-        player.lastDelta = points;
-        fastestCorrect.push({
-          userId: player.userId,
-          nickname: player.nickname,
-          avatar: player.avatar,
-          points,
-          giftMultiplier,
-          streak: player.streak,
-          answeredAt: ans.answeredAt
-        });
-      } else {
-        if (player.streakShields > 0 && player.streak > 0) {
-          player.streakShields -= 1;
-        } else {
-          player.streak = 0;
-        }
+      const scored = this._scoreAnswer(ans, gameMode);
+      if (scored.correct && scored.entry) {
+        fastestCorrect.push(scored.entry);
       }
     }
 
     for (const player of this.players.values()) {
       if (!answeredIds.has(player.userId) && player.streak > 0) {
+        if (this._answerGraceUntil > 0) {
+          // Lưu lại streak/shield trước lúc chốt để nếu người chơi gửi đáp án trễ trong cửa sổ độ trễ live vẫn giữ nguyên chuỗi
+          this._revealStreakSnapshots.set(player.userId, {
+            streak: player.streak,
+            streakShields: player.streakShields
+          });
+        }
         if (player.streakShields > 0) {
           player.streakShields -= 1;
         } else {
@@ -733,6 +829,7 @@ export class GameEngine extends EventEmitter {
     }
 
     fastestCorrect.sort((a, b) => a.answeredAt - b.answeredAt);
+    this._revealFastestCorrect = fastestCorrect;
 
     if (gameMode === 'quiz') {
       const correctIdx = this.currentQuestion.correctIndex;
@@ -765,6 +862,9 @@ export class GameEngine extends EventEmitter {
   }
 
   _enterLeaderboard() {
+    this._answerGraceUntil = 0;
+    this._revealStreakSnapshots.clear();
+    this._revealFastestCorrect = [];
     const settings = this.settingsStore.get();
     this.phase = 'LEADERBOARD';
     this.phaseStartedAt = this._now();
@@ -856,61 +956,82 @@ export class GameEngine extends EventEmitter {
       this._lobbyTouch(userId || nickname, nickname, avatar);
       return false;
     }
-    if (!this.running || this.paused || this.phase !== 'QUESTION' || !this.currentQuestion) return false;
+    const now = this._now();
+    const inQuestion = this.phase === 'QUESTION';
+    const inRevealGrace = this.phase === 'REVEAL' && this._answerGraceUntil > 0 && now <= this._answerGraceUntil;
+    if (!this.running || this.paused || (!inQuestion && !inRevealGrace) || !this.currentQuestion) return false;
 
     const settings = this.settingsStore.get();
     const gameMode = this.currentQuestion.type || settings.gameMode || 'quiz';
     const id = String(userId || nickname || 'anon');
 
+    let entry;
     if (gameMode === 'quiz') {
       const optionIndex = parseAnswer(comment);
       if (optionIndex === null) return false;
       if (this.answers.has(id)) return false;
 
-      const now = this._now();
-      const remainingMs = Math.max(0, this.phaseEndsAt - now);
+      const remainingMs = inQuestion ? Math.max(0, this.phaseEndsAt - now) : 0;
       const player = this._ensurePlayer(id, nickname, avatar);
 
-      this.answers.set(id, {
+      entry = {
         userId: player.userId,
         nickname: player.nickname,
         avatar: player.avatar,
         optionIndex,
         answeredAt: now,
         remainingMs
-      });
+      };
+    } else {
+      const match = matchWordComment(gameMode, this.currentQuestion, comment);
+      if (match.empty) return false;
+      if (this.answers.has(id)) return false;
 
-      this.emit('answer_feed', {
+      const remainingMs = inQuestion ? Math.max(0, this.phaseEndsAt - now) : 0;
+      const player = this._ensurePlayer(id, nickname, avatar);
+
+      entry = {
         userId: player.userId,
         nickname: player.nickname,
         avatar: player.avatar,
-        answerCount: this.answers.size
-      });
-      return true;
+        text: match.normalized,
+        correct: match.correct,
+        answeredAt: now,
+        remainingMs
+      };
     }
 
-    const match = matchWordComment(gameMode, this.currentQuestion, comment);
-    if (match.empty) return false;
-    if (this.answers.has(id)) return false;
+    this.answers.set(id, entry);
 
-    const now = this._now();
-    const remainingMs = Math.max(0, this.phaseEndsAt - now);
-    const player = this._ensurePlayer(id, nickname, avatar);
+    if (inRevealGrace) {
+      const player = this.players.get(id);
+      const snap = this._revealStreakSnapshots.get(id);
+      if (player && snap) {
+        player.streak = snap.streak;
+        player.streakShields = snap.streakShields;
+        this._revealStreakSnapshots.delete(id);
+      }
 
-    this.answers.set(id, {
-      userId: player.userId,
-      nickname: player.nickname,
-      avatar: player.avatar,
-      text: match.normalized,
-      correct: match.correct,
-      answeredAt: now,
-      remainingMs
-    });
+      const scored = this._scoreAnswer(entry, gameMode);
+      if (this.lastRevealStats) {
+        this.lastRevealStats.totalAnswers = this.answers.size;
+        if (gameMode === 'quiz' && entry.optionIndex >= 0 && entry.optionIndex <= 3 && Array.isArray(this.lastRevealStats.counts)) {
+          this.lastRevealStats.counts[entry.optionIndex] += 1;
+        }
+        if (scored.correct && scored.entry) {
+          this._revealFastestCorrect.push(scored.entry);
+          this._revealFastestCorrect.sort((a, b) => a.answeredAt - b.answeredAt);
+          this.lastRevealStats.correctCount = this._revealFastestCorrect.length;
+          this.lastRevealStats.fastestCorrect = this._revealFastestCorrect.slice(0, 3);
+        }
+      }
+      this.emit('state', this.getPublicState());
+    }
 
     this.emit('answer_feed', {
-      userId: player.userId,
-      nickname: player.nickname,
-      avatar: player.avatar,
+      userId: entry.userId,
+      nickname: entry.nickname,
+      avatar: entry.avatar,
       answerCount: this.answers.size
     });
     return true;
@@ -1000,70 +1121,35 @@ export class GameEngine extends EventEmitter {
       this._lobbyTouch(userId || nickname, nickname, avatar);
     }
     const settings = this.settingsStore.get();
-    const gameMode = this.phase === 'QUESTION' && this.currentQuestion
-      ? (this.currentQuestion.type || settings.gameMode || 'quiz')
-      : (settings.gameMode || 'quiz');
     const totalDiamonds = Math.max(1, Math.round((Number(diamondCount) || 1) * (Number(repeatCount) || 1)));
     const player = this._ensurePlayer(userId, nickname, avatar);
 
+    const mediumThreshold = Number(settings.giftMediumDiamonds) || 10;
+    const shieldThreshold = Math.max(mediumThreshold + 1, Number(settings.giftShieldDiamonds) || 50);
+    const largeThreshold = Math.max(shieldThreshold + 1, Number(settings.giftLargeDiamonds) || 100);
+
+    // Đồng nhất cho cả 4 game: mỗi phần quà = 1 trợ giúp duy nhất (không +5s, tách riêng Khiên)
     let tier = 'small';
-    let multiplier = gameMode === 'quiz' ? 2 : 1;
-    let effectText = gameMode === 'quiz' ? 'Nhân x2 điểm!' : 'Mở 1 chữ cái gợi ý!';
+    let multiplier = 2;
+    let effectText = 'Nhân x2 điểm!';
     let voicePriority = 'medium';
 
-    if (gameMode === 'quiz') {
-      if (totalDiamonds >= settings.giftLargeDiamonds) {
-        tier = 'large';
-        multiplier = 5;
-        player.streakShields += 1;
-        effectText = 'Nhân x5 điểm + Khiên giữ chuỗi!';
-        voicePriority = 'high';
-      } else if (totalDiamonds >= settings.giftMediumDiamonds) {
-        tier = 'medium';
-        multiplier = 3;
-        effectText = 'Nhân x3 điểm';
-        if (this.phase === 'QUESTION' && !this.timeExtendedThisQuestion) {
-          this.timeExtendedThisQuestion = true;
-          this.phaseEndsAt += 5000;
-          this.questionTotalMs += 5000;
-          if (this.paused) {
-            this.pausedRemainingMs += 5000;
-          }
-          effectText = 'Nhân x3 điểm + Thêm 5 giây!';
-        }
-        voicePriority = 'high';
-      }
-    } else {
-      if (totalDiamonds >= settings.giftLargeDiamonds) {
-        tier = 'large';
-        multiplier = 5;
-        effectText = 'Nhân x5 điểm!';
-        voicePriority = 'high';
-      } else if (totalDiamonds >= settings.giftMediumDiamonds) {
-        tier = 'medium';
-        multiplier = 3;
-        effectText = 'Nhân x3 điểm!';
-        voicePriority = 'high';
-      } else {
-        tier = 'small';
-        multiplier = 1;
-        if (this.phase === 'QUESTION' && this.currentQuestion && this.modeState) {
-          const res = applyCharacterReveal(gameMode, this.currentQuestion, this.modeState, 1);
-          if (res.revealedCount > 0) {
-            effectText = 'Mở 1 chữ cái gợi ý!';
-            this.emit('mode_progress', {
-              gameMode,
-              questionId: this.currentQuestion.id,
-              modeState: structuredClone(this.modeState)
-            });
-          } else {
-            effectText = 'Cảm ơn đã tiếp lửa cho cả phòng!';
-          }
-        } else {
-          this.pendingLetterReveals += 1;
-          effectText = 'Mở sẵn 1 ký tự ở câu sắp tới!';
-        }
-      }
+    if (totalDiamonds >= largeThreshold) {
+      tier = 'large';
+      multiplier = 5;
+      effectText = 'Nhân x5 điểm!';
+      voicePriority = 'high';
+    } else if (totalDiamonds >= shieldThreshold) {
+      tier = 'shield';
+      multiplier = 1;
+      player.streakShields += 1;
+      effectText = 'Khiên giữ chuỗi thắng!';
+      voicePriority = 'high';
+    } else if (totalDiamonds >= mediumThreshold) {
+      tier = 'medium';
+      multiplier = 3;
+      effectText = 'Nhân x3 điểm!';
+      voicePriority = 'high';
     }
 
     if (multiplier > 1) {
@@ -1183,9 +1269,12 @@ export class GameEngine extends EventEmitter {
       ? this.pausedRemainingMs
       : Math.max(0, this.phaseEndsAt - now);
 
-    const gameMode = settings.gameMode || 'quiz';
+    const settingsMode = settings.gameMode || 'quiz';
+    const activeMode = (this.phase === 'QUESTION' || this.phase === 'REVEAL') && this.currentQuestion
+      ? (this.currentQuestion.type || 'quiz')
+      : settingsMode;
     const safeQuestion = sanitizeQuestionForClient(
-      this.currentQuestion?.type || gameMode,
+      activeMode,
       this.currentQuestion,
       this.modeState,
       this.phase === 'REVEAL'
@@ -1221,8 +1310,9 @@ export class GameEngine extends EventEmitter {
     return {
       running: this.running,
       paused: this.paused,
-      gameMode,
-      hiddenRevealIntervalSec: this.phase === 'QUESTION' && gameMode === 'hidden_word' && this._hiddenRevealIntervalMs
+      gameMode: settingsMode,
+      enabledGameModes: settings.enabledGameModes,
+      hiddenRevealIntervalSec: this.phase === 'QUESTION' && activeMode === 'hidden_word' && this._hiddenRevealIntervalMs
         ? Number((this._hiddenRevealIntervalMs / 1000).toFixed(1))
         : settings.hiddenRevealIntervalSec,
       modeState: this.modeState ? structuredClone(this.modeState) : null,
@@ -1237,14 +1327,15 @@ export class GameEngine extends EventEmitter {
         : Math.max(1000, this.phaseEndsAt - this.phaseStartedAt),
       lobby: lobbyState,
       spin: this.phase === 'SPIN' ? this.spin : null,
+      announce: this.phase === 'ANNOUNCE' ? this.announce : null,
       question: safeQuestion,
       answerCount: this.answers.size,
       likes: this.likes,
-      likeReveals: gameMode === 'quiz' ? 0 : this.likeRevealedCount,
-      likeTarget: gameMode === 'quiz'
+      likeReveals: activeMode === 'quiz' ? 0 : this.likeRevealedCount,
+      likeTarget: activeMode === 'quiz'
         ? settings.likeTarget
         : Math.max(1, Number(settings.wordLikeStep) || 10),
-      fiftyFiftyTriggered: gameMode === 'quiz'
+      fiftyFiftyTriggered: activeMode === 'quiz'
         ? this.fiftyFiftyTriggered
         : Boolean(
           this.modeState
@@ -1258,6 +1349,7 @@ export class GameEngine extends EventEmitter {
       hallOfFame: this.getHallOfFame(5),
       totalPlayers: this.players.size,
       giftMediumDiamonds: settings.giftMediumDiamonds,
+      giftShieldDiamonds: settings.giftShieldDiamonds,
       giftLargeDiamonds: settings.giftLargeDiamonds,
       tiktokSafeMode: Boolean(settings.tiktokSafeMode),
       audioSettings: settings.audio

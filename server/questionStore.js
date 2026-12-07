@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { GAME_MODES } from './settingsStore.js';
+import { QUESTION_TYPES } from './settingsStore.js';
 import { normalizeVietnamese, normalizeEnglish } from './gameModes.js';
 
-const VALID_TYPES = new Set(GAME_MODES);
+const VALID_TYPES = new Set(QUESTION_TYPES);
 
 export function parseCorrectIndex(val) {
   if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 3) {
@@ -317,9 +317,24 @@ export class QuestionStore {
     this._saveDecks();
   }
 
-  _questionsForMode(gameMode = null) {
-    if (!gameMode) return this.questions;
+  _questionsForMode(gameMode = null, enabledGameModes = null) {
+    if (!gameMode || gameMode === 'mixed') {
+      if (Array.isArray(enabledGameModes) && enabledGameModes.length > 0 && enabledGameModes.length < QUESTION_TYPES.length) {
+        const allowed = new Set(enabledGameModes);
+        return this.questions.filter(q => allowed.has(q.type || 'quiz'));
+      }
+      return this.questions;
+    }
     return this.questions.filter(q => (q.type || 'quiz') === gameMode);
+  }
+
+  _deckKeyFor(gameMode, filter, enabledGameModes = null) {
+    const modePart = (!gameMode || gameMode === 'mixed')
+      ? (Array.isArray(enabledGameModes) && enabledGameModes.length > 0 && enabledGameModes.length < QUESTION_TYPES.length
+        ? `mixed[${[...enabledGameModes].sort().join(',')}]`
+        : (gameMode || 'ALL'))
+      : gameMode;
+    return `${modePart}::${filter.join('|')}`;
   }
 
   _poolFor(modeQuestions, filter) {
@@ -331,8 +346,8 @@ export class QuestionStore {
     return structuredClone(this.questions);
   }
 
-  getCategories(gameMode = null) {
-    return [...new Set(this._questionsForMode(gameMode).map(q => q.category))];
+  getCategories(gameMode = null, enabledGameModes = null) {
+    return [...new Set(this._questionsForMode(gameMode, enabledGameModes).map(q => q.category))];
   }
 
   add(raw) {
@@ -400,8 +415,8 @@ export class QuestionStore {
   }
 
   /** Chủ đề đang có câu hỏi, theo bộ lọc chủ đề được bật (rỗng = tất cả) */
-  availableCategories(enabledCategories = [], gameMode = null) {
-    const all = this.getCategories(gameMode);
+  availableCategories(enabledCategories = [], gameMode = null, enabledGameModes = null) {
+    const all = this.getCategories(gameMode, enabledGameModes);
     if (!Array.isArray(enabledCategories) || enabledCategories.length === 0) return all;
     const filtered = all.filter(c => enabledCategories.includes(c));
     return filtered.length > 0 ? filtered : all;
@@ -411,14 +426,14 @@ export class QuestionStore {
    * Chủ đề còn câu chưa dùng trong chu kỳ hiện tại, để vòng quay không trúng chủ đề đã hết câu
    * (trúng rồi thì buộc phải lặp lại trước khi cả kho được dùng hết). Hết sạch kho thì xào vòng mới.
    */
-  remainingCategories(enabledCategories = [], gameMode = null) {
-    const modeQuestions = this._questionsForMode(gameMode);
+  remainingCategories(enabledCategories = [], gameMode = null, enabledGameModes = null) {
+    const modeQuestions = this._questionsForMode(gameMode, enabledGameModes);
     if (modeQuestions.length === 0) return [];
 
     const filter = Array.isArray(enabledCategories) && enabledCategories.length > 0
       ? [...enabledCategories].sort()
       : [];
-    const key = `${gameMode || 'ALL'}::${filter.join('|')}`;
+    const key = this._deckKeyFor(gameMode, filter, enabledGameModes);
     const byId = new Map(modeQuestions.map(q => [q.id, q]));
 
     const categoriesInDeck = () => {
@@ -439,14 +454,14 @@ export class QuestionStore {
     return cats;
   }
 
-  nextQuestion(enabledCategories = [], preferredCategory = null, excludeIds = null, gameMode = null) {
-    const modeQuestions = this._questionsForMode(gameMode);
+  nextQuestion(enabledCategories = [], preferredCategory = null, excludeIds = null, gameMode = null, enabledGameModes = null) {
+    const modeQuestions = this._questionsForMode(gameMode, enabledGameModes);
     if (modeQuestions.length === 0) return null;
 
     const filter = Array.isArray(enabledCategories) && enabledCategories.length > 0
       ? [...enabledCategories].sort()
       : [];
-    const key = `${gameMode || 'ALL'}::${filter.join('|')}`;
+    const key = this._deckKeyFor(gameMode, filter, enabledGameModes);
     const excluded = excludeIds instanceof Set && excludeIds.size > 0 ? excludeIds : null;
     const pool = this._poolFor(modeQuestions, filter);
 

@@ -1,7 +1,9 @@
-import React from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRightLeft, Sparkles } from 'lucide-react';
 import { QUIZ_LETTERS, QUIZ_OPTIONS } from './QuizView.jsx';
+
+const MIXED_SEQUENCE = ['quiz', 'word_scramble', 'vi_to_en', 'hidden_word'];
 
 const SCRAMBLE_TILES = [
   { char: 'G', bg: '#7c3aed', ink: '#5b21b6', rot: -6 },
@@ -19,10 +21,35 @@ const HIDDEN_TILES = [
 
 /** Logo hoạt hình riêng cho từng chế độ game (dùng ở Sảnh chờ, IDLE, Nghỉ giữa trận) */
 export function ModeLogo({ gameMode = 'quiz', size = 'md' }) {
+  const [seqIdx, setSeqIdx] = useState(0);
+  useEffect(() => {
+    if (gameMode !== 'mixed') return undefined;
+    const id = setInterval(() => setSeqIdx((i) => (i + 1) % MIXED_SEQUENCE.length), 3200);
+    return () => clearInterval(id);
+  }, [gameMode]);
+
   const isSm = size === 'sm';
   const tileDim = isSm ? 'w-[34px] h-[34px] rounded-[10px] text-[17px]' : 'w-[62px] h-[62px] rounded-[18px] text-[28px]';
   const gapCls = isSm ? 'gap-1.5' : 'gap-2.5';
   const shadowOffset = isSm ? 3 : 6;
+
+  if (gameMode === 'mixed') {
+    const activeSubMode = MIXED_SEQUENCE[seqIdx];
+    return (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={`mixed-logo-${activeSubMode}`}
+          initial={{ opacity: 0, scale: 0.88, y: 6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.88, y: -6 }}
+          transition={{ duration: 0.35 }}
+          className="shrink-0"
+        >
+          <ModeLogo gameMode={activeSubMode} size={size} />
+        </motion.div>
+      </AnimatePresence>
+    );
+  }
 
   if (gameMode === 'word_scramble') {
     return (
@@ -135,6 +162,17 @@ export function ModeLogo({ gameMode = 'quiz', size = 'md' }) {
 
 /** Minh họa nhỏ cho thẻ Bình luận trong Sảnh chờ theo từng chế độ */
 export function LobbyCommentVisual({ gameMode = 'quiz' }) {
+  if (gameMode === 'mixed') {
+    return (
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className="h-8 px-2.5 rounded-[9px] bg-[#2f6fed] text-white text-[14px] font-black flex items-center justify-center">A–D</span>
+        <span className="h-8 px-2.5 rounded-[9px] bg-[#7c3aed] text-white text-[14px] font-black flex items-center justify-center">Ghép</span>
+        <span className="h-8 px-2.5 rounded-[9px] bg-[#0d9488] text-white text-[14px] font-black flex items-center justify-center">EN</span>
+        <span className="h-8 px-2.5 rounded-[9px] bg-[#ea580c] text-white text-[14px] font-black flex items-center justify-center">Ô chữ</span>
+      </div>
+    );
+  }
+
   if (gameMode === 'word_scramble') {
     return (
       <div className="flex items-center gap-1.5">

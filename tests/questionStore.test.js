@@ -6,6 +6,7 @@ import path from 'node:path';
 import { QuestionStore, validateQuestion, parseCsvQuestions } from '../server/questionStore.js';
 import { getStarterQuestions } from '../server/starterQuestions.js';
 import { SettingsStore } from '../server/settingsStore.js';
+import { normalizeVietnamese, normalizeEnglish } from '../server/gameModes.js';
 
 function createTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'tiktok-kahoot-test-'));
@@ -167,9 +168,19 @@ test('built-in data/questions.json contains at least 100 valid Vietnamese questi
   const store = new QuestionStore(defaultPath);
   const all = store.getAll();
   assert.ok(all.length >= 100, `Expected >= 100 questions, got ${all.length}`);
+  const seenByMode = { word_scramble: new Set(), vi_to_en: new Set(), hidden_word: new Set() };
   for (const q of all) {
     const check = validateQuestion(q);
     assert.equal(check.ok, true, `Invalid question ${q.id}: ${check.error}`);
+    const t = check.value.type;
+    if (t !== 'quiz') {
+      const norm = t === 'vi_to_en' ? normalizeEnglish(check.value.answer) : normalizeVietnamese(check.value.answer);
+      assert.equal(seenByMode[t].has(norm), false, `Duplicate ${t} answer in data/questions.json: ${check.value.answer} (${q.id})`);
+      seenByMode[t].add(norm);
+    }
+  }
+  for (const norm of seenByMode.word_scramble) {
+    assert.equal(seenByMode.hidden_word.has(norm), false, `Cross-mode duplicate between word_scramble and hidden_word: ${norm}`);
   }
 });
 

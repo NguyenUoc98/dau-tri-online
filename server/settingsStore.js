@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const GAME_MODES = Object.freeze(['quiz', 'word_scramble', 'vi_to_en', 'hidden_word']);
+export const QUESTION_TYPES = Object.freeze(['quiz', 'word_scramble', 'vi_to_en', 'hidden_word']);
+export const GAME_MODES = Object.freeze(['mixed', 'quiz', 'word_scramble', 'vi_to_en', 'hidden_word']);
 export const TTS_ENGINES = Object.freeze(['edge', 'hybrid', 'local', 'browser']);
 
 export const DEFAULT_INTERMISSION_LINES = Object.freeze([
@@ -22,6 +23,19 @@ export const DEFAULT_RANDOM_MATCH_LINES = Object.freeze([
 ]);
 
 export const DEFAULT_MODE_VOICE_LINES = Object.freeze({
+  mixed: Object.freeze({
+    intermissionLines: Object.freeze([
+      'Nghỉ giải lao ít giây nhé cả nhà! Trận đấu tổng hợp bốn trong một số {match} sắp bắt đầu, điểm số đã về không cho tất cả!',
+      'Chuẩn bị bước vào trận số {match} với đủ bốn thử thách trắc nghiệm, ghép chữ, dịch Việt Anh và lật ô chữ nhé!',
+      'Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng chinh phục đại tiệc đấu trí bốn trong một ngay sau đây!'
+    ]),
+    randomMatchLines: Object.freeze([
+      'Mỗi câu là một thử thách bất ngờ từ bốn thể loại khác nhau, nhìn kỹ giao diện để trả lời thật chuẩn nhé cả nhà!',
+      'Trắc nghiệm gõ A, B, C hoặc D; còn các câu chữ thì bình luận đáp án hoàn chỉnh ngay nhé!',
+      'Đừng quên thả tim đều tay để mở trợ giúp năm mươi năm mươi hoặc lật mở chữ cái gợi ý cho cả phòng!',
+      'Giữ chuỗi thắng liên tiếp qua từng vòng để cộng thưởng thêm tới năm mươi phần trăm điểm mỗi câu đấy!'
+    ])
+  }),
   quiz: Object.freeze({
     intermissionLines: DEFAULT_INTERMISSION_LINES,
     randomMatchLines: DEFAULT_RANDOM_MATCH_LINES
@@ -69,11 +83,14 @@ export const DEFAULT_MODE_VOICE_LINES = Object.freeze({
 
 export const DEFAULT_SETTINGS = Object.freeze({
   gameMode: 'quiz',
+  enabledGameModes: [...QUESTION_TYPES],
+  modeAnnounceDurationSec: 3,
   wordDynamicDuration: true,
   wordLikeStep: 10,
   hiddenRevealIntervalSec: 10,
   questionDurationSec: 20,
   revealDurationSec: 5,
+  streamDelaySec: 0,
   leaderboardDurationSec: 6,
   podiumDurationSec: 10,
   intermissionDurationSec: 8,
@@ -84,6 +101,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   questionsPerMatch: 10,
   likeTarget: 100,
   giftMediumDiamonds: 10,
+  giftShieldDiamonds: 50,
   giftLargeDiamonds: 100,
   tiktokSafeMode: true,
   enabledCategories: [],
@@ -105,6 +123,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     intermissionLines: [...DEFAULT_INTERMISSION_LINES],
     randomMatchLines: [...DEFAULT_RANDOM_MATCH_LINES],
     modeLines: {
+      mixed: {
+        intermissionLines: [...DEFAULT_MODE_VOICE_LINES.mixed.intermissionLines],
+        randomMatchLines: [...DEFAULT_MODE_VOICE_LINES.mixed.randomMatchLines]
+      },
       quiz: {
         intermissionLines: [...DEFAULT_MODE_VOICE_LINES.quiz.intermissionLines],
         randomMatchLines: [...DEFAULT_MODE_VOICE_LINES.quiz.randomMatchLines]
@@ -164,13 +186,23 @@ function normalizeModeLines(audioRaw = {}) {
 function normalizeSettings(raw = {}) {
   const audioRaw = raw.audio || {};
   const modeLines = normalizeModeLines(audioRaw);
+  const normalizedEnabledModes = Array.isArray(raw.enabledGameModes)
+    ? [...new Set(raw.enabledGameModes.map(String).filter((m) => QUESTION_TYPES.includes(m)))]
+    : [...DEFAULT_SETTINGS.enabledGameModes];
+  const enabledGameModes = normalizedEnabledModes.length > 0
+    ? normalizedEnabledModes
+    : [...DEFAULT_SETTINGS.enabledGameModes];
+
   return {
     gameMode: GAME_MODES.includes(raw.gameMode) ? raw.gameMode : DEFAULT_SETTINGS.gameMode,
+    enabledGameModes,
+    modeAnnounceDurationSec: Math.round(clampNumber(raw.modeAnnounceDurationSec, 0, 10, DEFAULT_SETTINGS.modeAnnounceDurationSec)),
     wordDynamicDuration: typeof raw.wordDynamicDuration === 'boolean' ? raw.wordDynamicDuration : DEFAULT_SETTINGS.wordDynamicDuration,
     wordLikeStep: Math.round(clampNumber(raw.wordLikeStep, 1, 10000, DEFAULT_SETTINGS.wordLikeStep)),
     hiddenRevealIntervalSec: Math.round(clampNumber(raw.hiddenRevealIntervalSec, 1, 60, DEFAULT_SETTINGS.hiddenRevealIntervalSec)),
     questionDurationSec: Math.round(clampNumber(raw.questionDurationSec, 5, 120, DEFAULT_SETTINGS.questionDurationSec)),
     revealDurationSec: Math.round(clampNumber(raw.revealDurationSec, 2, 30, DEFAULT_SETTINGS.revealDurationSec)),
+    streamDelaySec: Math.round(clampNumber(raw.streamDelaySec, 0, 30, DEFAULT_SETTINGS.streamDelaySec)),
     leaderboardDurationSec: Math.round(clampNumber(raw.leaderboardDurationSec, 2, 30, DEFAULT_SETTINGS.leaderboardDurationSec)),
     podiumDurationSec: Math.round(clampNumber(raw.podiumDurationSec, 3, 60, DEFAULT_SETTINGS.podiumDurationSec)),
     intermissionDurationSec: Math.round(clampNumber(raw.intermissionDurationSec, 0, 300, DEFAULT_SETTINGS.intermissionDurationSec)),
@@ -181,6 +213,7 @@ function normalizeSettings(raw = {}) {
     questionsPerMatch: Math.round(clampNumber(raw.questionsPerMatch, 1, 50, DEFAULT_SETTINGS.questionsPerMatch)),
     likeTarget: Math.round(clampNumber(raw.likeTarget, 5, 100000, DEFAULT_SETTINGS.likeTarget)),
     giftMediumDiamonds: Math.round(clampNumber(raw.giftMediumDiamonds, 2, 10000, DEFAULT_SETTINGS.giftMediumDiamonds)),
+    giftShieldDiamonds: Math.round(clampNumber(raw.giftShieldDiamonds, 3, 100000, DEFAULT_SETTINGS.giftShieldDiamonds)),
     giftLargeDiamonds: Math.round(clampNumber(raw.giftLargeDiamonds, 5, 100000, DEFAULT_SETTINGS.giftLargeDiamonds)),
     tiktokSafeMode: typeof raw.tiktokSafeMode === 'boolean' ? raw.tiktokSafeMode : DEFAULT_SETTINGS.tiktokSafeMode,
     enabledCategories: Array.isArray(raw.enabledCategories)
