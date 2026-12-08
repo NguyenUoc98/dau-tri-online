@@ -6,17 +6,20 @@ import {
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const GAME_MODE_META = [
-  { id: 'mixed', label: 'Đấu Trí Online (3 trong 1)', badge: '3 trong 1', summary: 'Bốc ngẫu nhiên cả 3 game • Quà đồng nhất: x2 • x3 • 🛡️ Khiên • x5 ⭐' },
-  { id: 'quiz', label: 'Trắc nghiệm A/B/C/D', badge: 'Quiz', summary: '50/50 (Tim) • Quà: x2 • x3 • 🛡️ Khiên • x5' },
-  { id: 'word_scramble', label: 'Sắp xếp từ', badge: 'Ghép chữ', summary: '+10 tim mở chữ • Quà: x2 • x3 • 🛡️ Khiên • x5' },
-  { id: 'hidden_word', label: 'Lật ô chữ', badge: 'Ô chữ ẩn', summary: 'Tự lật theo giây & +10 tim mở chữ • Quà: x2 • x3 • 🛡️ Khiên • x5' }
+  { id: 'mixed', label: 'Đấu Trí Online (3 trong 1)', badge: '3 trong 1', summary: 'Ưu tiên Trắc nghiệm (4:1:1) • Quà: Hoa hồng · Bánh vòng · Heo · Cỏ 4 lá · Bắn tim · OK' },
+  { id: 'quiz', label: 'Trắc nghiệm A/B/C/D', badge: 'Quiz', summary: '50/50 (Tim/Hoa hồng) • Đổi/Thêm/Bớt câu • Bắn tim & OK' },
+  { id: 'word_scramble', label: 'Sắp xếp từ', badge: 'Ghép chữ', summary: 'Tim/Hoa hồng mở chữ • Đổi/Thêm/Bớt câu • Bắn tim & OK' },
+  { id: 'hidden_word', label: 'Lật ô chữ', badge: 'Ô chữ ẩn', summary: 'Tự lật theo giây & Hoa hồng mở tối đa • Đổi/Thêm/Bớt câu' }
 ];
 const QUESTION_TYPE_META = GAME_MODE_META.filter(m => m.id !== 'mixed');
+const DIFFICULTY_PRESETS = { easy: 600, medium: 1000, hard: 1600 };
 
 function makeEmptyQuestion(type = 'quiz', category = 'Kiến thức chung') {
   return {
     type,
     category,
+    difficulty: 'medium',
+    points: 1000,
     question: '',
     options: ['', '', '', ''],
     correctIndex: 0,
@@ -254,10 +257,15 @@ export default function AdminPage() {
 
   const buildQuestionPayload = (form) => {
     const t = form.type || 'quiz';
+    const difficulty = ['easy', 'medium', 'hard'].includes(form.difficulty) ? form.difficulty : 'medium';
+    const rawPts = Number(form.points);
+    const points = Number.isFinite(rawPts) && rawPts > 0 ? Math.round(rawPts) : DIFFICULTY_PRESETS[difficulty];
     if (t === 'word_scramble' || t === 'hidden_word') {
       return {
         type: t,
         category: form.category,
+        difficulty,
+        points,
         answer: form.answer,
         hint: form.hint || ''
       };
@@ -265,6 +273,8 @@ export default function AdminPage() {
     return {
       type: 'quiz',
       category: form.category,
+      difficulty,
+      points,
       question: form.question,
       options: form.options,
       correctIndex: form.correctIndex
@@ -739,16 +749,22 @@ export default function AdminPage() {
 
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Hoa hồng', diamondCount: 1 })} className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  <Gift className="w-3.5 h-3.5 text-pink-400" /> Hoa hồng (x2)
+                  🌹 Hoa hồng (Mở tối đa)
                 </button>
-                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Gấu bông', diamondCount: 25 })} className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  🧸 Gấu (x3)
+                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Bánh vòng', diamondCount: 30 })} className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
+                  🍩 Bánh vòng (Đổi câu)
                 </button>
-                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Khiên bảo vệ', diamondCount: settings?.giftShieldDiamonds ?? 50 })} className="bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                  🛡️ Quà Khiên
+                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Chú heo may mắn', diamondCount: 10 })} className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
+                  🐷 Heo (+1 câu)
                 </button>
-                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Sư tử', diamondCount: 200 })} className="bg-amber-400 text-slate-950 px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer">
-                  🦁 Sư tử (x5)
+                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Cỏ bốn lá', diamondCount: 10 })} className="bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
+                  🍀 Cỏ 4 lá (-1 câu)
+                </button>
+                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'Bắn tim', diamondCount: 5 })} className="bg-rose-700 hover:bg-rose-600 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
+                  🫰 Bắn tim (Phá chuỗi)
+                </button>
+                <button onClick={() => handleSimulate('gift', { nickname: simName.trim() || undefined, giftName: 'OK', diamondCount: 50 })} className="bg-amber-400 text-slate-950 px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer">
+                  👌 OK (Cứu cả sân)
                 </button>
               </div>
 
@@ -1369,7 +1385,7 @@ export default function AdminPage() {
                 <Plus className="w-4 h-4 text-emerald-400" /> Thêm câu hỏi mới
               </summary>
               <div className="px-3.5 pb-3.5 space-y-2 text-xs">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <select
                     value={newQ.type}
                     onChange={e => setNewQ(makeEmptyQuestion(e.target.value, newQ.category))}
@@ -1378,6 +1394,29 @@ export default function AdminPage() {
                     {QUESTION_TYPE_META.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
                   </select>
                   <input value={newQ.category} onChange={e => setNewQ({ ...newQ, category: e.target.value })} placeholder="Chủ đề" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
+                  <select
+                    value={newQ.difficulty || 'medium'}
+                    onChange={e => {
+                      const diff = e.target.value;
+                      setNewQ({ ...newQ, difficulty: diff, points: DIFFICULTY_PRESETS[diff] });
+                    }}
+                    className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5"
+                  >
+                    <option value="easy">Dễ</option>
+                    <option value="medium">Trung bình</option>
+                    <option value="hard">Khó</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={50}
+                    max={10000}
+                    step={10}
+                    value={newQ.points ?? 1000}
+                    onChange={e => setNewQ({ ...newQ, points: Number(e.target.value) })}
+                    placeholder="Điểm câu (VD: 350)"
+                    title="Số điểm tối đa của câu hỏi (có thể nhập số lẻ)"
+                    className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5"
+                  />
                 </div>
 
                 {newQ.type === 'quiz' ? (
@@ -1478,6 +1517,9 @@ export default function AdminPage() {
                     <div className="min-w-0">
                       <div className="text-[11px] font-bold text-violet-400 flex items-center gap-2">
                         <span className="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">{qType}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                          {q.difficulty === 'easy' ? 'Dễ' : q.difficulty === 'hard' ? 'Khó' : 'TB'} · {Number(q.points) || 1000}đ
+                        </span>
                         <span>{q.category} • {q.id}</span>
                       </div>
                       {qType === 'quiz' ? (
@@ -1530,10 +1572,33 @@ export default function AdminPage() {
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-[#151929] border border-slate-700 rounded-2xl p-5 w-full max-w-lg space-y-3 text-xs">
             <h3 className="text-sm font-black">✏️ Sửa câu hỏi ({editingQ.id} · {editingQ.type || 'quiz'})</h3>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <input value={editingQ.category} onChange={e => setEditingQ({ ...editingQ, category: e.target.value })} placeholder="Chủ đề" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
+              <select
+                value={editingQ.difficulty || 'medium'}
+                onChange={e => {
+                  const diff = e.target.value;
+                  setEditingQ({ ...editingQ, difficulty: diff, points: DIFFICULTY_PRESETS[diff] });
+                }}
+                className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2"
+              >
+                <option value="easy">Dễ</option>
+                <option value="medium">Trung bình</option>
+                <option value="hard">Khó</option>
+              </select>
+              <input
+                type="number"
+                min={50}
+                max={10000}
+                step={10}
+                value={editingQ.points ?? 1000}
+                onChange={e => setEditingQ({ ...editingQ, points: Number(e.target.value) })}
+                placeholder="Điểm câu"
+                title="Số điểm tối đa của câu hỏi (có thể nhập số lẻ)"
+                className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2"
+              />
               {(editingQ.type || 'quiz') === 'quiz' && (
-                <select value={editingQ.correctIndex} onChange={e => setEditingQ({ ...editingQ, correctIndex: Number(e.target.value) })} className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2">
+                <select value={editingQ.correctIndex} onChange={e => setEditingQ({ ...editingQ, correctIndex: Number(e.target.value) })} className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2 sm:col-span-3">
                   {LETTERS.map((l, i) => <option key={l} value={i}>Đáp án đúng: {l}</option>)}
                 </select>
               )}

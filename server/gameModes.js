@@ -244,6 +244,8 @@ export function sanitizeQuestionForClient(gameMode, question, modeState, isRevea
       id: question.id,
       type,
       category: question.category,
+      difficulty: question.difficulty || 'medium',
+      points: Number(question.points) || 1000,
       hint: question.hint || '',
       letterCount: Array.from(String(question.answer || '').trim()).filter((c) => !/\s/.test(c)).length,
       ...(isReveal ? { answer: question.answer } : {})
@@ -254,6 +256,8 @@ export function sanitizeQuestionForClient(gameMode, question, modeState, isRevea
     id: question.id,
     type: 'quiz',
     category: question.category,
+    difficulty: question.difficulty || 'medium',
+    points: Number(question.points) || 1000,
     question: question.question,
     options: question.options,
     ...(isReveal ? { correctIndex: question.correctIndex } : {})

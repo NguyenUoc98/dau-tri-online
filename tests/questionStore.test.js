@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { QuestionStore, validateQuestion, parseCsvQuestions } from '../server/questionStore.js';
+import { QuestionStore, validateQuestion, parseCsvQuestions, pickWeightedMode } from '../server/questionStore.js';
 import { getStarterQuestions } from '../server/starterQuestions.js';
 import { SettingsStore } from '../server/settingsStore.js';
 import { normalizeVietnamese } from '../server/gameModes.js';
@@ -287,4 +287,36 @@ test('validateQuestion rejects punctuation/emoji-only word answers and parseCsvQ
   assert.equal(wsRes.valid[0].category, 'Động vật');
   assert.equal(wsRes.valid[0].hint, '');
 
+});
+
+test('mixed mode weights quiz (4:1:1) in both pickWeightedMode and pickSpinCategoryIndex', () => {
+  const counts = { quiz: 0, word_scramble: 0, hidden_word: 0 };
+  const modes = ['quiz', 'word_scramble', 'hidden_word'];
+  for (let i = 0; i < 600; i++) {
+    const picked = pickWeightedMode(modes, () => (i % 600) / 600);
+    counts[picked] += 1;
+  }
+  assert.equal(counts.quiz, 400);
+  assert.equal(counts.word_scramble, 100);
+  assert.equal(counts.hidden_word, 100);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qstore-weight-'));
+  const file = path.join(dir, 'questions.json');
+  const items = [];
+  for (let i = 0; i < 5; i++) {
+    items.push({ id: `q-${i}`, type: 'quiz', category: `QuizCat-${i}`, question: `Q${i}?`, options: ['A', 'B', 'C', 'D'], correctIndex: 0 });
+    items.push({ id: `ws-${i}`, type: 'word_scramble', category: `WsCat-${i}`, answer: `TỪ ${i}` });
+    items.push({ id: `hw-${i}`, type: 'hidden_word', category: `HwCat-${i}`, answer: `CHỮ ${i}` });
+  }
+  fs.writeFileSync(file, JSON.stringify(items));
+  const store = new QuestionStore(file);
+  const poolCats = store.getCategories('mixed');
+  const remaining = new Set(store.remainingCategories([], 'mixed'));
+  let quizSpinCount = 0;
+  for (let i = 0; i < 300; i++) {
+    const idx = store.pickSpinCategoryIndex(poolCats, remaining, [], 'mixed');
+    if (poolCats[idx].startsWith('QuizCat-')) quizSpinCount += 1;
+  }
+  assert.ok(quizSpinCount > 150, `Expected quiz spin categories > 50%, got ${quizSpinCount}/300`);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

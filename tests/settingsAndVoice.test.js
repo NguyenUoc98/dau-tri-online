@@ -21,7 +21,7 @@ test('SettingsStore migrates legacy quiz voice lines into modeLines.quiz and see
   const s = store.get();
   assert.equal(s.gameMode, 'quiz');
   assert.equal(s.hiddenRevealIntervalSec, 10);
-  assert.equal(s.wordLikeStep, 10);
+  assert.equal(s.wordLikeStep, 50);
   assert.deepEqual(s.audio.modeLines.quiz.intermissionLines, ['Nghỉ giải lao quiz {match}']);
   assert.deepEqual(s.audio.modeLines.quiz.randomMatchLines, ['Gõ A, B, C hoặc D!']);
 

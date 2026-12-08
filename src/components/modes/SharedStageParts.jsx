@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, animate } from 'motion/react';
 import { Check, Zap } from 'lucide-react';
-import { EASE, MUTED, NAVY, rise } from './modeTheme.js';
+import { DIFFICULTY_META, EASE, MUTED, NAVY, rise } from './modeTheme.js';
 
 export function fallbackAvatar(name) {
   const ch = (String(name || 'U').trim()[0] || 'U').toUpperCase().replace(/[<>&"']/g, 'U');
@@ -115,6 +115,16 @@ export function AnswerFeedGrid({ feed = [], answerCount = 0 }) {
         </div>
       )}
     </div>
+  );
+}
+
+export function QuestionPointsPill({ question }) {
+  const pts = Number(question?.points) || 1000;
+  const meta = DIFFICULTY_META[question?.difficulty] || DIFFICULTY_META.medium;
+  return (
+    <span className={`pill ${meta.pillClass} h-9 px-3 text-[19px] font-extrabold num shrink-0`}>
+      {meta.label} · {pts.toLocaleString('vi-VN')}đ
+    </span>
   );
 }
 

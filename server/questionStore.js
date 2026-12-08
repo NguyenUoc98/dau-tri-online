@@ -6,6 +6,43 @@ import { normalizeVietnamese } from './gameModes.js';
 
 const VALID_TYPES = new Set(QUESTION_TYPES);
 
+export const DIFFICULTY_DEFAULT_POINTS = Object.freeze({
+  easy: 600,
+  medium: 1000,
+  hard: 1600
+});
+const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
+
+export function normalizeQuestionScoring(raw) {
+  const diffRaw = String(raw?.difficulty ?? '').trim().toLowerCase();
+  const difficulty = VALID_DIFFICULTIES.has(diffRaw) ? diffRaw : 'medium';
+  const rawPts = Number(raw?.points);
+  const points = Number.isFinite(rawPts) && rawPts > 0
+    ? Math.min(10000, Math.max(50, Math.round(rawPts)))
+    : DIFFICULTY_DEFAULT_POINTS[difficulty];
+  return { difficulty, points };
+}
+
+export const MIXED_MODE_WEIGHTS = Object.freeze({
+  quiz: 4,
+  word_scramble: 1,
+  hidden_word: 1
+});
+
+export function pickWeightedMode(modes, rng = Math.random) {
+  const list = [...new Set(modes)].filter(Boolean);
+  if (list.length === 0) return null;
+  if (list.length === 1) return list[0];
+  let total = 0;
+  for (const m of list) total += MIXED_MODE_WEIGHTS[m] ?? 1;
+  let r = rng() * total;
+  for (const m of list) {
+    r -= MIXED_MODE_WEIGHTS[m] ?? 1;
+    if (r < 0) return m;
+  }
+  return list[list.length - 1];
+}
+
 export function parseCorrectIndex(val) {
   if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 3) {
     return val;
@@ -44,6 +81,7 @@ export function validateQuestion(raw) {
     }
     const hint = String(raw.hint ?? '').trim();
     const prefix = type === 'word_scramble' ? 'ws' : 'hw';
+    const { difficulty, points } = normalizeQuestionScoring(raw);
     return {
       ok: true,
       value: {
@@ -51,7 +89,9 @@ export function validateQuestion(raw) {
         type,
         category,
         answer,
-        hint
+        hint,
+        difficulty,
+        points
       }
     };
   }
@@ -73,6 +113,7 @@ export function validateQuestion(raw) {
   if (correctIndex < 0 || correctIndex > 3) {
     return { ok: false, error: 'Đáp án đúng phải là A/B/C/D hoặc 0–3' };
   }
+  const { difficulty, points } = normalizeQuestionScoring(raw);
   return {
     ok: true,
     value: {
@@ -81,7 +122,9 @@ export function validateQuestion(raw) {
       category,
       question,
       options,
-      correctIndex
+      correctIndex,
+      difficulty,
+      points
     }
   };
 }
@@ -184,6 +227,12 @@ export function parseCsvQuestions(csvText) {
         options: [optA, optB, optC, optD],
         correctIndex: parseCorrectIndex(correctRaw)
       };
+    }
+
+    if (headerMap?.has('difficulty')) payload.difficulty = readCol(cols, 'difficulty');
+    if (headerMap?.has('points')) {
+      const p = Number(readCol(cols, 'points'));
+      if (Number.isFinite(p) && p > 0) payload.points = p;
     }
 
     const check = validateQuestion(payload);
@@ -406,6 +455,41 @@ export class QuestionStore {
     return cats;
   }
 
+  /** Chọn chỉ số chủ đề cho vòng quay SPIN; ở chế độ mixed ưu tiên tỉ lệ câu trắc nghiệm (4:1:1). */
+  pickSpinCategoryIndex(poolCats, remainingSet, enabledCategories = [], gameMode = null, enabledGameModes = null) {
+    const candidates = poolCats.map((_, i) => i).filter(i => remainingSet.has(poolCats[i]));
+    if (candidates.length === 0) return Math.floor(Math.random() * poolCats.length);
+    if (gameMode && gameMode !== 'mixed') {
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    }
+
+    const modeQuestions = this._questionsForMode(gameMode, enabledGameModes);
+    const filter = Array.isArray(enabledCategories) && enabledCategories.length > 0
+      ? [...enabledCategories].sort()
+      : [];
+    const key = this._deckKeyFor(gameMode, filter, enabledGameModes);
+    const byId = new Map(modeQuestions.map(q => [q.id, q]));
+
+    const catsByMode = new Map();
+    for (const id of this._decks.get(key) || []) {
+      const q = byId.get(id);
+      if (!q || !remainingSet.has(q.category)) continue;
+      const t = q.type || 'quiz';
+      if (!catsByMode.has(t)) catsByMode.set(t, new Set());
+      catsByMode.get(t).add(q.category);
+    }
+
+    const chosenMode = pickWeightedMode([...catsByMode.keys()]);
+    if (chosenMode) {
+      const allowedCats = catsByMode.get(chosenMode);
+      const modeCandidates = candidates.filter(i => allowedCats.has(poolCats[i]));
+      if (modeCandidates.length > 0) {
+        return modeCandidates[Math.floor(Math.random() * modeCandidates.length)];
+      }
+    }
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
   nextQuestion(enabledCategories = [], preferredCategory = null, excludeIds = null, gameMode = null, enabledGameModes = null) {
     const modeQuestions = this._questionsForMode(gameMode, enabledGameModes);
     if (modeQuestions.length === 0) return null;
@@ -432,9 +516,11 @@ export class QuestionStore {
       return true;
     };
 
-    const drawFromDeck = (cat, respectExclude) => {
+    const drawFromDeck = (cat, respectExclude, targetType = null) => {
       const pos = deck.findIndex(id =>
-        isAllowed(id, respectExclude) && (!cat || byId.get(id).category === cat)
+        isAllowed(id, respectExclude)
+        && (!cat || byId.get(id).category === cat)
+        && (!targetType || (byId.get(id).type || 'quiz') === targetType)
       );
       if (pos === -1) return null;
       const [id] = deck.splice(pos, 1);
@@ -452,8 +538,23 @@ export class QuestionStore {
       if (picked) return done(picked);
     }
 
-    // 2. Lấy bất kỳ câu nào chưa xuất hiện trong trận hiện tại
-    let picked = drawFromDeck(null, true);
+    // 2. Ở chế độ mixed không cố định chủ đề, ưu tiên tỉ lệ vào trắc nghiệm (4:1:1)
+    let picked = null;
+    if (!gameMode || gameMode === 'mixed') {
+      const availableTypes = [];
+      for (const id of deck) {
+        if (!isAllowed(id, true)) continue;
+        const t = byId.get(id).type || 'quiz';
+        if (!availableTypes.includes(t)) availableTypes.push(t);
+      }
+      if (availableTypes.length >= 2) {
+        const chosenType = pickWeightedMode(availableTypes);
+        picked = drawFromDeck(null, true, chosenType);
+      }
+    }
+
+    // 3. Lấy bất kỳ câu nào chưa xuất hiện trong trận hiện tại
+    if (!picked) picked = drawFromDeck(null, true);
     if (!picked) {
       const unusedAny = pool.filter(q => !excluded || !excluded.has(q.id));
       if (unusedAny.length > 0) {

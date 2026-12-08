@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Check, Circle, Diamond, Square, Triangle } from 'lucide-react';
 import { EASE, MUTED, NAVY, optionFontSize, rise } from './modeTheme.js';
-import { AnswerFeedGrid, CountUp, FastestCorrectCard, QuestionTimerRing } from './SharedStageParts.jsx';
+import { AnswerFeedGrid, CountUp, FastestCorrectCard, QuestionPointsPill, QuestionTimerRing } from './SharedStageParts.jsx';
 
 export const QUIZ_LETTERS = ['A', 'B', 'C', 'D'];
 export const QUIZ_OPTIONS = [
@@ -39,8 +39,9 @@ export function QuizQuestionView({
         className="card rounded-[28px] px-10 pt-6 pb-7 flex flex-col gap-3 transition-[border-color] duration-300"
         style={isUrgent || isTimeUp ? { borderColor: '#f4b4ba' } : undefined}
       >
-        <span className="flex items-center gap-2.5">
+        <span className="flex items-center gap-2.5 flex-wrap">
           <span className="pill pill-grey h-9 px-3 text-[20px]">{question?.category || 'Kiến thức chung'}</span>
+          <QuestionPointsPill question={question} />
           {isTimeUp && <span className="pill pill-red h-9 px-3 text-[20px] ml-auto">Hết giờ!</span>}
         </span>
         <h1 className={`m-0 font-extrabold leading-[1.28] tracking-[-0.3px] [text-wrap:balance] ${String(question?.question || '').length > 90 ? 'text-[35px]' : 'text-[41px]'}`}>

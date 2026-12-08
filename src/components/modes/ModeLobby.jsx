@@ -172,32 +172,31 @@ function UnifiedHelperFooter({ gameMode, likeTarget, medium, shield = 50, large,
   return (
     <motion.div
       {...rise(0.2)}
-      className="rounded-[24px] bg-white/82 backdrop-blur-md px-5 py-3.5 shadow-[0_10px_28px_rgba(15,27,61,0.08)] grid grid-cols-5 divide-x divide-[#e2e8f0]"
+      className="rounded-[24px] bg-white/82 backdrop-blur-md px-5 py-3.5 shadow-[0_10px_28px_rgba(15,27,61,0.08)] flex flex-col gap-2.5"
     >
-      <div className="pr-2.5 flex flex-col gap-0.5">
-        <span className="text-[15px] font-extrabold text-[#e5484d] flex items-center gap-1">
-          <Heart className="w-4 h-4 fill-[#e5484d]" /> {gameMode === 'quiz' ? `${likeTarget} tim` : `Mỗi +${likeTarget} tim`}
+      <div className="flex items-center justify-between gap-3 border-b border-[#e2e8f0] pb-2">
+        <span className="text-[16px] font-extrabold text-[#e5484d] flex items-center gap-1.5">
+          <Heart className="w-4 h-4 fill-[#e5484d]" /> {gameMode === 'quiz' ? `${likeTarget} tim` : `Mỗi +${likeTarget} tim`} — {theme.likeTitle}
         </span>
-        <span className="text-[17px] font-black leading-tight" style={{ color: NAVY }}>{theme.likeTitle}</span>
-        <span className="text-[13px] font-semibold" style={{ color: MUTED }}>
-          {gameMode === 'quiz' ? '1 lần/câu' : 'Cộng dồn'}
+        <span className="text-[14px] font-semibold" style={{ color: MUTED }}>
+          {gameMode === 'quiz' ? '1 lần/câu' : 'Cộng dồn'} · Không nhân điểm quà tặng
         </span>
       </div>
 
-      {giftTiers.map((t) => (
-        <div key={t.key} className="px-2.5 flex flex-col gap-0.5">
-          <span className="text-[15px] font-extrabold flex items-center justify-between gap-1" style={{ color: t.hot ? '#b45309' : theme.accentDark }}>
-            <span className="truncate">{t.gift?.emoji || '🎁'} {t.label}</span>
-            <span className="text-[13px] font-bold shrink-0" style={{ color: MUTED }}>{t.coins}</span>
-          </span>
-          <span className="text-[17px] font-black leading-tight" style={{ color: t.hot ? '#b45309' : theme.accent }}>
-            {t.mult}
-          </span>
-          <span className="text-[13px] font-semibold truncate" style={{ color: MUTED }}>
-            {t.key === 'shield' ? 'Sai không mất chuỗi' : 'Cá nhân câu này'}
-          </span>
-        </div>
-      ))}
+      <div className="grid grid-cols-3 gap-x-4 gap-y-2">
+        {giftTiers.map((t) => (
+          <div key={t.key} className="flex flex-col gap-0.5 min-w-0">
+            <span className="text-[15px] font-extrabold flex items-center justify-between gap-1" style={{ color: t.hot ? '#b45309' : theme.accentDark }}>
+              <span className="truncate">{t.gift?.emoji || '🎁'} {t.label}</span>
+              <span className="text-[12px] font-bold shrink-0" style={{ color: MUTED }}>{t.coins}</span>
+            </span>
+            <span className="text-[15px] font-black leading-tight truncate" style={{ color: t.hot ? '#b45309' : theme.accent }}>
+              {t.mult}
+            </span>
+            <span className="text-[12px] font-semibold leading-snug truncate" style={{ color: MUTED }}>{t.detail}</span>
+          </div>
+        ))}
+      </div>
     </motion.div>
   );
 }

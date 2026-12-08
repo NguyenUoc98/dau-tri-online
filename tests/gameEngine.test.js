@@ -86,25 +86,24 @@ test('scoring applies speed bonus, streak multiplier capped at 1.5x, and gift mu
     engine.start();
     const letters = ['A', 'B', 'C', 'D'];
 
-    // Question 1: Small gift (x2), answered halfway (10s left of 20s => 500 + 250 = 750 * 1.0 * 2 = 1500)
+    // Question 1: Rose (NO score multiplier), answered halfway (10s left of 20s => 500 + 250 = 750)
     engine.handleGift({ userId: 'u1', nickname: 'Lan', avatar: '', giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
     advance(10_000);
     engine.handleComment({ userId: 'u1', nickname: 'Lan', avatar: '', comment: letters[engine.currentQuestion.correctIndex] });
     advance(10_000); // -> REVEAL
-    assert.equal(engine.players.get('u1').score, 1500);
+    assert.equal(engine.players.get('u1').score, 750);
     assert.equal(engine.players.get('u1').streak, 1);
 
     // Move to Question 2
     advance(5_000); // -> LEADERBOARD
     advance(6_000); // -> QUESTION 2
 
-    // Large gift (x5 only, NO shield) + Shield gift (separate 50-diamond tier)
-    engine.handleGift({ userId: 'u1', nickname: 'Lan', avatar: '', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
-    assert.equal(engine.players.get('u1').streakShields, 0);
-    engine.handleGift({ userId: 'u1', nickname: 'Lan', avatar: '', giftName: 'Khiên', diamondCount: 50, repeatCount: 1 });
+    // OK gift when nobody has brokenStreak grants 1 shield (NO score multiplier!)
+    engine.handleGift({ userId: 'u1', nickname: 'Lan', avatar: '', giftName: 'OK', diamondCount: 50, repeatCount: 1 });
+    assert.equal(engine.players.get('u1').streakShields, 1);
     engine.handleComment({ userId: 'u1', nickname: 'Lan', avatar: '', comment: letters[engine.currentQuestion.correctIndex] });
     advance(20_000); // -> REVEAL
-    assert.equal(engine.players.get('u1').score, 1500 + 5500);
+    assert.equal(engine.players.get('u1').score, 750 + 1100);
     assert.equal(engine.players.get('u1').streak, 2);
     assert.equal(engine.players.get('u1').streakShields, 1);
 
@@ -146,28 +145,43 @@ test('50/50 likes removes exactly 2 wrong options once per question and never re
   }
 });
 
-test('unified 4-tier gifts apply x2/x3/shield/x5 without +5s extension and queue multipliers during REVEAL', () => {
-  const { engine, advance, cleanup } = createFixture();
+test('exact TikTok gifts: Rose 50/50, Doughnut swap, Piggy +1q, Clover -1q, Finger Heart break streaks, OK restore room', () => {
+  const { engine, advance, cleanup } = createFixture({ questionsPerMatch: 5, likeTarget: 300 });
   try {
     engine.start();
-    const initialEnd = engine.phaseEndsAt;
-    // Medium gift gives x3 ONLY (no +5s time extension!)
-    engine.handleGift({ userId: 'u1', nickname: 'Nam', avatar: '', giftName: 'Gấu', diamondCount: 25, repeatCount: 1 });
-    assert.equal(engine.phaseEndsAt, initialEnd);
-    assert.equal(engine.getActiveMultiplier('u1'), 3);
+    const firstQId = engine.currentQuestion.id;
 
-    // Shield gift gives streakShield ONLY (multiplier remains 1)
-    engine.handleGift({ userId: 'u2', nickname: 'Hoa', avatar: '', giftName: 'Khiên', diamondCount: 50, repeatCount: 1 });
-    assert.equal(engine.getActiveMultiplier('u2'), 1);
-    assert.equal(engine.players.get('u2').streakShields, 1);
+    // Rose triggers 50/50 immediately in Quiz
+    engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa hồng', diamondCount: 1 });
+    assert.equal(engine.fiftyFiftyTriggered, true);
+    assert.equal(engine.eliminatedIndices.length, 2);
 
-    // Move to REVEAL and send a gift -> queued for next question
-    advance(20_000);
-    assert.equal(engine.phase, 'REVEAL');
-    engine.handleGift({ userId: 'u3', nickname: 'An', avatar: '', giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
-    advance(5_000); // LEADERBOARD
-    advance(6_000); // QUESTION 2
-    assert.equal(engine.getActiveMultiplier('u3'), 2);
+    // Doughnut swaps to a different question immediately without advancing questionNumber
+    engine.handleGift({ userId: 'u2', nickname: 'Bình', giftName: 'Bánh vòng', diamondCount: 30 });
+    assert.notEqual(engine.currentQuestion.id, firstQId);
+    assert.equal(engine.questionNumber, 1);
+
+    // Piggy adds +1 question; Clover removes 1 question
+    engine.handleGift({ userId: 'u3', nickname: 'Châu', giftName: 'Chú heo may mắn', diamondCount: 10 });
+    assert.equal(engine.getPublicState().questionsPerMatch, 6);
+    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Cỏ bốn lá', diamondCount: 10 });
+    assert.equal(engine.getPublicState().questionsPerMatch, 5);
+
+    // Finger Heart breaks shields/streaks across the whole room; OK restores broken streaks for the whole room
+    const p1 = engine._ensurePlayer('u1', 'An');
+    const p2 = engine._ensurePlayer('u2', 'Bình');
+    p1.streak = 4;
+    p2.streak = 2;
+    p2.streakShields = 1;
+    engine.handleGift({ userId: 'u3', nickname: 'Châu', giftName: 'Bắn tim', diamondCount: 5 });
+    assert.equal(p1.streak, 0);
+    assert.equal(p1.brokenStreak, 4);
+    assert.equal(p2.streakShields, 0);
+    assert.equal(p2.streak, 2); // shield absorbed the break
+
+    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'OK', diamondCount: 50 });
+    assert.equal(p1.streak, 4);
+    assert.equal(p1.brokenStreak, 0);
   } finally {
     cleanup();
   }
@@ -236,27 +250,25 @@ test('gifts during PODIUM carry over into next match, pause blocks comments, and
   try {
     engine.start();
 
-    // Pause during QUESTION: comments ignored, medium gift sets multiplier without extending timer
+    // Pause during QUESTION: comments ignored, OK gift adds shield without extending timer
     engine.pause();
     const acceptedWhilePaused = engine.handleComment({ userId: 'u1', nickname: 'A', comment: 'A' });
     assert.equal(acceptedWhilePaused, false);
-    engine.handleGift({ userId: 'u1', nickname: 'A', giftName: 'Gấu', diamondCount: 25, repeatCount: 1 });
+    engine.handleGift({ userId: 'u1', nickname: 'A', giftName: 'OK', diamondCount: 50, repeatCount: 1 });
     engine.resume();
     assert.equal(engine.getPublicState().remainingMs, 20_000);
-    assert.equal(engine.getActiveMultiplier('u1'), 3);
+    assert.equal(engine.players.get('u1').streakShields, 1);
 
     // Advance to PODIUM
     advance(20_000); // REVEAL
     advance(5_000);  // PODIUM
     assert.equal(engine.phase, 'PODIUM');
 
-    // Send Large gift (x5) + Shield gift during PODIUM -> must survive transition into Match 2
-    engine.handleGift({ userId: 'u9', nickname: 'Linh', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
-    engine.handleGift({ userId: 'u9', nickname: 'Linh', giftName: 'Khiên', diamondCount: 50, repeatCount: 1 });
+    // Send OK gift during PODIUM -> shield must survive transition into Match 2
+    engine.handleGift({ userId: 'u9', nickname: 'Linh', giftName: 'OK', diamondCount: 50, repeatCount: 1 });
     advance(10_000); // Match 2 QUESTION 1
     assert.equal(engine.phase, 'QUESTION');
     assert.equal(engine.matchNumber, 2);
-    assert.equal(engine.getActiveMultiplier('u9'), 5);
     assert.equal(engine.players.get('u9')?.streakShields, 1);
 
     // Empty bank -> IDLE -> recover on skipPhase once a question is added
@@ -393,15 +405,16 @@ test('ttsLevel low/off and tiktokSafeMode curb robotic chatter and gift-baiting 
     engine.on('voice_announce', (v) => voices.push(v));
     engine.start();
 
-    // In 'low' mode: member joins and small gifts do NOT trigger TTS
+    // In 'low' mode: member joins and small gifts do NOT trigger gift/join TTS
     engine.handleMemberJoin({ userId: 'm1', nickname: 'Tuấn' });
     engine.handleGift({ userId: 'm1', nickname: 'Tuấn', giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
-    assert.equal(voices.length, 0);
+    assert.equal(voices.filter(v => v.category === 'join' || v.category === 'gift').length, 0);
 
-    // Medium/large gift triggers natural safe thank-you (no multiplier/point bait)
-    engine.handleGift({ userId: 'm2', nickname: 'Minh', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
-    assert.equal(voices.length, 1);
-    assert.doesNotMatch(voices[0].text, /x5|nhân/i);
+    // Medium/large gift triggers natural safe announcement (no multiplier/point bait)
+    engine.handleGift({ userId: 'm2', nickname: 'Minh', giftName: 'OK', diamondCount: 200, repeatCount: 1 });
+    const giftVoices = voices.filter(v => v.category === 'gift');
+    assert.equal(giftVoices.length, 1);
+    assert.doesNotMatch(giftVoices[0].text, /x5|nhân/i);
 
     // Reveal does NOT trigger TTS in 'low' mode
     advance(20_000);
@@ -552,7 +565,7 @@ test('intermission phase runs between PODIUM and new match with countdown and pr
     advance(3_000);
     assert.equal(engine.phase, 'QUESTION');
     assert.equal(engine.questionNumber, 1);
-    assert.equal(engine.getActiveMultiplier('u8'), 5);
+    assert.equal(engine.players.get('u8')?.streakShields, 1);
   } finally {
     cleanup();
   }
@@ -778,22 +791,21 @@ test('LEADERBOARD voice commentary calls out rank overtakes, jumps, and score mu
     advance(2_000); // LEADERBOARD Q1
     advance(4_000); // Q2
 
-    // Q2: Minh answers fast -> takes #1 from Long; Phong gets 2x gift and answers -> jumps to Top 3
+    // Q2: Minh answers fast -> takes #1 from Long; Phong answers -> enters Top 3
     const c2 = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
-    engine.handleGift({ userId: 'u_phong', nickname: 'Phong', giftName: 'Hoa hồng', diamondCount: 10 });
+    engine.handleGift({ userId: 'u_phong', nickname: 'Phong', giftName: 'Chú heo may mắn', diamondCount: 10 });
     engine.handleComment({ userId: 'u_minh', nickname: 'Minh', comment: c2 });
     advance(500);
     engine.handleComment({ userId: 'u_phong', nickname: 'Phong', comment: c2 });
-    advance(9_500); // REVEAL Q2 (10s round, no +5s from medium gift)
+    advance(9_500); // REVEAL Q2
     advance(2_000); // LEADERBOARD Q2
 
     const lbVoices = voices.filter(v => v.category === 'leaderboard');
     assert.equal(lbVoices.length, 2);
     const secondText = lbVoices[1].text;
-    assert.equal(secondText.includes('Minh'), false, `Minh stayed #2 and should be skipped: ${secondText}`);
+    assert.ok(secondText.includes('Minh'), `expected Minh in: ${secondText}`);
     assert.ok(secondText.includes('Long'), `expected Long in: ${secondText}`);
     assert.ok(secondText.includes('Phong'), `expected Phong in: ${secondText}`);
-    assert.ok(/nhân (đôi|ba|năm|\d+) điểm/i.test(secondText), `expected multiplier mention in: ${secondText}`);
   } finally {
     cleanup();
   }
@@ -869,6 +881,7 @@ test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and a
     intermissionDurationSec: 5,
     questionsPerMatch: 2,
     likeTarget: 50,
+    wordLikeStep: 10,
     giftMediumDiamonds: 10,
     giftLargeDiamonds: 100
   });
@@ -891,55 +904,37 @@ test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and a
     const correctAnswer = engine.currentQuestion.answer;
     assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: correctAnswer }), false);
 
-    // u2 gets Medium gift -> x3 points ONLY (no +5s time extension!)
-    const endBefore = engine.phaseEndsAt;
-    engine.handleGift({ userId: 'u2', nickname: 'Bình', giftName: 'Gấu', diamondCount: 15, repeatCount: 1 });
-    assert.equal(engine.phaseEndsAt, endBefore);
-    assert.equal(engine.getActiveMultiplier('u2'), 3);
-
-    // u3 gets Large gift -> x5 points ONLY (no streakShield!)
-    engine.handleGift({ userId: 'u3', nickname: 'Chi', giftName: 'Sư tử', diamondCount: 200, repeatCount: 1 });
-    assert.equal(engine.getActiveMultiplier('u3'), 5);
-    assert.equal(engine.players.get('u3').streakShields, 0);
-
-    // u4 gets Small gift -> x2 points (no letter reveal; letters unlock by +10 likes)
-    const beforeRevealed = engine.modeState.revealedCount;
-    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.equal(engine.getActiveMultiplier('u4'), 2);
-    assert.equal(engine.modeState.revealedCount, beforeRevealed);
-
-    // u5 gets Shield gift -> streakShields = 1 (multiplier = 1)
-    engine.handleGift({ userId: 'u5', nickname: 'Em', giftName: 'Khiên', diamondCount: 50, repeatCount: 1 });
-    assert.equal(engine.getActiveMultiplier('u5'), 1);
-    assert.equal(engine.players.get('u5').streakShields, 1);
-
     // Every +10 likes (wordLikeStep = 10) reveals 1 char cumulatively (capped leaving >= 1 hidden)
+    const beforeRevealed = engine.modeState.revealedCount;
     engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 10 });
     assert.equal(engine.modeState.revealedCount, beforeRevealed + 1);
     engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 10 }); // total 20 -> +1 char
     assert.equal(engine.modeState.revealedCount, beforeRevealed + 2);
-    engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 30 }); // total 50 -> +2 chars (reaches max 4/5)
+
+    // Rose reveals maximum letters immediately (leaving 1 hidden: 4/5)
+    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
     assert.equal(engine.modeState.revealedCount, 4);
     engine.handleLike({ userId: 'u4', nickname: 'Dũng', likeCount: 30 }); // stays capped at 4/5
     assert.equal(engine.modeState.revealedCount, 4);
 
-    // u2 answers correctly
+    // u2 answers correctly (no gift multiplier)
     assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: correctAnswer }), true);
 
     advance(engine.questionTotalMs); // REVEAL
     assert.equal(engine.phase, 'REVEAL');
     assert.equal(engine.players.get('u1').score, 0);
-    assert.equal(engine.players.get('u2').score, 3000);
+    assert.equal(engine.players.get('u2').score, 1000);
     assert.equal(engine.getPublicState().question.answer, correctAnswer);
 
-    // Small gift sent during REVEAL queues x2 multiplier for next question (unified with all modes)
-    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.equal(engine.pendingLetterReveals, 0);
+    // Rose sent during REVEAL queues max reveal for next question
+    engine.handleGift({ userId: 'u4', nickname: 'Dũng', giftName: 'Hoa hồng', diamondCount: 1, repeatCount: 1 });
+    assert.equal(engine.pendingRoseHelp, true);
 
     advance(5_000); // LEADERBOARD
-    advance(6_000); // QUESTION 2 -> u4 has x2 multiplier
+    advance(6_000); // QUESTION 2 -> Rose max reveal applies
     assert.equal(engine.phase, 'QUESTION');
-    assert.equal(engine.getActiveMultiplier('u4'), 2);
+    assert.equal(engine.pendingRoseHelp, false);
+    assert.equal(engine.modeState.revealedCount, engine.modeState.totalLetters - 1);
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1023,8 +1018,8 @@ test('enterLobby clears modeState & pendingLetterReveals while resetMatch preser
     assert.equal(engine.phase, 'QUESTION');
     const qId = engine.currentQuestion.id;
 
-    // +10 likes emits mode_progress with questionId
-    engine.handleLike({ userId: 'u1', nickname: 'An', likeCount: 10 });
+    // +50 likes (default wordLikeStep = 50) emits mode_progress with questionId
+    engine.handleLike({ userId: 'u1', nickname: 'An', likeCount: 50 });
     assert.equal(progressEvents.length, 1);
     assert.equal(progressEvents[0].questionId, qId);
 
@@ -1086,13 +1081,13 @@ test('GameEngine dynamically adjusts QUESTION totalMs between short words and lo
       const pub = engine.getPublicState();
       durationsById[pub.question.id] = pub.totalMs;
       intervalsById[pub.question.id] = pub.hiddenRevealIntervalSec;
-      assert.equal(pub.likeTarget, 10);
+      assert.equal(pub.likeTarget, 50);
 
-      // +10 likes unlocks 1 tile immediately; another +20 likes unlocks 2 more tiles!
+      // +50 likes unlocks 1 tile immediately; another +100 likes unlocks 2 more tiles!
       assert.equal(engine.modeState.revealedCount, 0);
-      engine.handleLike({ userId: 'u1', nickname: 'An', likeCount: 10 });
+      engine.handleLike({ userId: 'u1', nickname: 'An', likeCount: 50 });
       assert.equal(engine.modeState.revealedCount, 1);
-      engine.handleLike({ userId: 'u2', nickname: 'Bình', likeCount: 20 });
+      engine.handleLike({ userId: 'u2', nickname: 'Bình', likeCount: 100 });
       assert.equal(engine.modeState.revealedCount, 3);
 
       // Default 10s auto-reveal: +9.9s does not auto-flip yet, +0.1s (10s total) flips 1 more (unless 4-letter word already at 3/4 max!)
@@ -1347,6 +1342,40 @@ test('getLeaderboard reports prevRank as the ranking shown on the previous leade
 
     engine.resetMatch();
     assert.equal(engine.getLeaderboard().every((p) => p.prevRank === p.rank), true);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('questions expose difficulty & custom odd points to client and score proportionally', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-pts-'));
+  const qFile = path.join(dir, 'questions.json');
+  const sFile = path.join(dir, 'settings.json');
+  fs.writeFileSync(qFile, JSON.stringify([
+    { id: 'q-odd', type: 'quiz', category: 'Chung', difficulty: 'easy', points: 350, question: '1+1?', options: ['1', '2', '3', '4'], correctIndex: 1 }
+  ]));
+  const questionStore = new QuestionStore(qFile);
+  const settingsStore = new SettingsStore(sFile);
+  settingsStore.update({ lobbyEnabled: false, spinDurationSec: 0, questionDurationSec: 20, revealDurationSec: 2, leaderboardDurationSec: 2 });
+  let now = 1_000_000;
+  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
+  try {
+    engine.start();
+    const pub = engine.getPublicState();
+    assert.equal(pub.question.difficulty, 'easy');
+    assert.equal(pub.question.points, 350);
+
+    // Instant answer -> full 350 points; halfway answer (10s left) -> 175 + 88 = 263 points
+    engine.handleComment({ userId: 'u1', nickname: 'Nhanh', comment: 'B' });
+    now += 10_000;
+    engine.tick();
+    engine.handleComment({ userId: 'u2', nickname: 'Vừa', comment: 'B' });
+    now += 10_000;
+    engine.tick(); // REVEAL
+
+    assert.equal(engine.players.get('u1').score, 350);
+    assert.equal(engine.players.get('u2').score, 263);
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });

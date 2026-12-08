@@ -26,48 +26,71 @@ export const TIKTOK_GIFTS = [
   { name: 'Money Gun', emoji: '💸', d: 500 }
 ];
 
-export function buildGiftTiers(_gameMode = 'quiz', medium = 10, shield = 50, large = 100) {
-  const pick = (lo, hi) => TIKTOK_GIFTS.find((g) => g.d >= lo && g.d < hi);
+export function buildGiftTiers() {
   return [
     {
-      key: 'small',
-      gift: pick(0, medium),
-      label: 'Quà nhỏ',
-      coins: '1+ xu',
-      mult: 'x2 điểm',
+      key: 'rose',
+      gift: { name: 'Hoa hồng', emoji: '🌹' },
+      label: 'Hoa hồng',
+      coins: '1 xu',
+      mult: 'Mở tối đa gợi ý',
       shortExtra: '',
-      detail: 'Nhân đôi điểm nếu trả lời đúng'
+      detail: 'Mở ngay 50/50 (Trắc nghiệm) hoặc tối đa chữ cái'
     },
     {
-      key: 'medium',
-      gift: pick(medium, shield),
-      label: 'Quà vừa',
-      coins: `${medium}+ xu`,
-      mult: 'x3 điểm',
+      key: 'doughnut',
+      gift: { name: 'Bánh vòng', emoji: '🍩' },
+      label: 'Bánh vòng',
+      coins: 'Đổi câu',
+      mult: 'Đổi câu hỏi',
       shortExtra: '',
-      detail: 'Nhân 3 điểm cho câu đang/sắp chơi'
+      detail: 'Đổi ngay sang một câu hỏi mới'
     },
     {
-      key: 'shield',
-      gift: pick(shield, large) || { emoji: '🛡️' },
-      label: 'Quà Khiên',
-      coins: `${shield}+ xu`,
-      mult: '🛡️ Giữ chuỗi',
+      key: 'piggy',
+      gift: { name: 'Chú heo may mắn', emoji: '🐷' },
+      label: 'Chú heo may mắn',
+      coins: '+1 câu',
+      mult: 'Tăng 1 câu hỏi',
       shortExtra: '',
-      detail: 'Bảo vệ chuỗi thắng nếu trả lời sai 1 câu'
+      detail: 'Kéo dài trận đấu thêm 1 câu hỏi'
     },
     {
-      key: 'large',
-      gift: pick(large, Infinity),
-      label: 'Quà lớn',
-      coins: `${large}+ xu`,
-      mult: 'x5 điểm',
+      key: 'clover',
+      gift: { name: 'Cỏ bốn lá', emoji: '🍀' },
+      label: 'Cỏ bốn lá',
+      coins: '-1 câu',
+      mult: 'Bớt 1 câu hỏi',
       shortExtra: '',
-      detail: 'Nhân 5 điểm cho câu đang/sắp chơi',
+      detail: 'Rút ngắn trận đấu đi 1 câu hỏi'
+    },
+    {
+      key: 'heart_shoot',
+      gift: { name: 'Bắn tim', emoji: '🫰' },
+      label: 'Bắn tim',
+      coins: 'Phá chuỗi',
+      mult: 'Phá khiên / chuỗi',
+      shortExtra: '',
+      detail: 'Phá khiên hoặc phá chuỗi thắng của mọi người'
+    },
+    {
+      key: 'ok',
+      gift: { name: 'OK', emoji: '👌' },
+      label: 'OK',
+      coins: 'Cứu cả sân',
+      mult: 'Khôi phục chuỗi',
+      shortExtra: '',
+      detail: 'Khôi phục lại chuỗi thắng cho cả sân',
       hot: true
     }
   ];
 }
+
+export const DIFFICULTY_META = {
+  easy: { label: 'Dễ', pillClass: 'pill-green' },
+  medium: { label: 'Trung bình', pillClass: 'pill-amber' },
+  hard: { label: 'Khó', pillClass: 'pill-red' }
+};
 
 export const MODE_THEMES = {
   mixed: {

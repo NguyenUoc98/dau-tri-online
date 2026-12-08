@@ -2,7 +2,7 @@ import React from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { Check, Lightbulb, Shuffle } from 'lucide-react';
 import { EASE, MUTED, NAVY, groupIndexedChars, rise } from './modeTheme.js';
-import { AnswerFeedGrid, FastestCorrectCard, QuestionTimerRing } from './SharedStageParts.jsx';
+import { AnswerFeedGrid, FastestCorrectCard, QuestionPointsPill, QuestionTimerRing } from './SharedStageParts.jsx';
 
 function buildFallbackSlots(answerText) {
   const chars = Array.from(String(answerText || '').trim().toUpperCase());
@@ -94,6 +94,7 @@ export function ScrambleStageView({
               </span>
             )}
             <span className="pill pill-grey h-9 px-3 text-[19px]">{question?.category || 'Từ vựng'}</span>
+            {!isReveal && <QuestionPointsPill question={question} />}
 
             {isReveal ? (
               <span className="pill pill-green h-9 px-3.5 text-[19px] font-bold ml-auto">

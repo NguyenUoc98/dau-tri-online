@@ -83,6 +83,8 @@ export class GameEngine extends EventEmitter {
     this.currentQuestion = null;
     this.modeState = null;
     this.pendingLetterReveals = 0;
+    this.pendingRoseHelp = false;
+    this.matchQuestionOffset = 0;
     this._lastAutoRevealAt = 0;
     this._hiddenRevealIntervalMs = 10_000;
     this.likeMilestonesTriggered = 0;
@@ -154,6 +156,7 @@ export class GameEngine extends EventEmitter {
         avatar: String(avatar || ''),
         score: 0,
         streak: 0,
+        brokenStreak: 0,
         streakShields: 0,
         lastDelta: 0,
         correctCount: 0,
@@ -267,6 +270,8 @@ export class GameEngine extends EventEmitter {
     this._prevTop3 = [];
     this._questionsUntilRandomLine = null;
     this.pendingLetterReveals = 0;
+    this.pendingRoseHelp = false;
+    this.matchQuestionOffset = 0;
     this.announce = null;
     this._pendingQuestion = null;
     this.questionNumber = 0;
@@ -401,6 +406,8 @@ export class GameEngine extends EventEmitter {
     this._prevTop3 = [];
     this._questionsUntilRandomLine = null;
     this.lastRevealStats = null;
+    this.pendingRoseHelp = false;
+    this.matchQuestionOffset = 0;
     this.announce = null;
     this._pendingQuestion = null;
     this.questionNumber = 0;
@@ -509,7 +516,7 @@ export class GameEngine extends EventEmitter {
     } else if (this.phase === 'QUESTION') {
       this._enterReveal();
     } else if (this.phase === 'REVEAL') {
-      if (this.questionNumber >= settings.questionsPerMatch) {
+      if (this.questionNumber >= this._effectiveQuestionsPerMatch(settings)) {
         this._enterPodium();
       } else {
         this._enterLeaderboard();
@@ -520,9 +527,10 @@ export class GameEngine extends EventEmitter {
       for (const [uid, p] of this.players.entries()) {
         p.score = 0;
         p.streak = 0;
+        p.brokenStreak = 0;
         p.lastDelta = 0;
         p.correctCount = 0;
-        if (p.streakShields <= 0 && !this.nextQuestionMultipliers.has(uid)) {
+        if (p.streakShields <= 0) {
           this.players.delete(uid);
         }
       }
@@ -530,6 +538,7 @@ export class GameEngine extends EventEmitter {
       this.matchUsedQuestionIds.clear();
       this._announcedUserIds.clear();
       this.questionNumber = 0;
+      this.matchQuestionOffset = 0;
       this.matchNumber += 1;
       if ((settings.intermissionDurationSec ?? 0) > 0) {
         this._enterIntermission();
@@ -584,10 +593,13 @@ export class GameEngine extends EventEmitter {
       // Vòng quay vẫn hiện đủ chủ đề, nhưng chỉ dừng ở chủ đề còn câu chưa dùng
       // để không lặp câu trước khi cả kho được dùng hết
       const remaining = new Set(this.questionStore.remainingCategories(settings.enabledCategories, gameMode, settings.enabledGameModes));
-      const candidates = poolCats.map((c, i) => i).filter(i => remaining.has(poolCats[i]));
-      const selectedIndex = candidates.length > 0
-        ? candidates[Math.floor(Math.random() * candidates.length)]
-        : Math.floor(Math.random() * poolCats.length);
+      const selectedIndex = this.questionStore.pickSpinCategoryIndex(
+        poolCats,
+        remaining,
+        settings.enabledCategories,
+        gameMode,
+        settings.enabledGameModes
+      );
       this.phase = 'SPIN';
       this.currentQuestion = null;
       this.modeState = null;
@@ -657,7 +669,13 @@ export class GameEngine extends EventEmitter {
     this._prepareAndStartQuestion(forcedCategory);
   }
 
-  _beginQuestionWith(preselectedQ, forcedCategory = null) {
+  _effectiveQuestionsPerMatch(settings = this.settingsStore.get()) {
+    const base = Math.max(1, Number(settings.questionsPerMatch) || 1);
+    const minTotal = Math.max(1, this.questionNumber);
+    return Math.min(base + 10, Math.max(minTotal, base + this.matchQuestionOffset));
+  }
+
+  _beginQuestionWith(preselectedQ, forcedCategory = null, { keepQuestionNumber = false } = {}) {
     const settings = this.settingsStore.get();
     const settingsMode = settings.gameMode || 'quiz';
     const q = preselectedQ || this.questionStore.nextQuestion(
@@ -680,7 +698,7 @@ export class GameEngine extends EventEmitter {
 
     const questionMode = q.type || 'quiz';
     this.matchUsedQuestionIds.add(q.id);
-    if (!preselectedQ || settingsMode !== 'mixed' || Number(settings.modeAnnounceDurationSec ?? 3) <= 0) {
+    if (!keepQuestionNumber && (!preselectedQ || settingsMode !== 'mixed' || Number(settings.modeAnnounceDurationSec ?? 3) <= 0)) {
       this.questionNumber += 1;
     }
     this.currentQuestion = q;
@@ -713,8 +731,78 @@ export class GameEngine extends EventEmitter {
     this.currentQuestionMultipliers = new Map(this.nextQuestionMultipliers);
     this.nextQuestionMultipliers.clear();
 
+    if (this.pendingRoseHelp) {
+      this.pendingRoseHelp = false;
+      this._applyRoseMaxHelp(settings);
+    }
+
     this._maybeEmitRandomMatchLine(settings);
     this.emit('state', this.getPublicState());
+  }
+
+  _applyRoseMaxHelp(settings = this.settingsStore.get()) {
+    if (!this.currentQuestion || this.phase !== 'QUESTION') return;
+    const gameMode = this.currentQuestion.type || settings.gameMode || 'quiz';
+    if (gameMode === 'quiz') {
+      if (!this.fiftyFiftyTriggered) {
+        this.fiftyFiftyTriggered = true;
+        const wrongIndices = [0, 1, 2, 3].filter(i => i !== this.currentQuestion.correctIndex);
+        for (let i = wrongIndices.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [wrongIndices[i], wrongIndices[j]] = [wrongIndices[j], wrongIndices[i]];
+        }
+        this.eliminatedIndices = wrongIndices.slice(0, 2).sort((a, b) => a - b);
+        this.likes = Math.max(this.likes, Number(settings.likeTarget) || 300);
+        this._emitVoice(buildFiftyFiftyLine(), 'medium', 'fifty_fifty');
+      }
+      this.emit('like_progress', {
+        likes: this.likes,
+        target: settings.likeTarget,
+        likeReveals: 0,
+        fiftyFiftyTriggered: this.fiftyFiftyTriggered,
+        newlyTriggered: true,
+        eliminatedIndices: [...this.eliminatedIndices]
+      });
+      return;
+    }
+
+    const maxReveal = Math.max(0, (this.modeState?.totalLetters || 0) - 1);
+    if (maxReveal > 0) {
+      const res = applyCharacterReveal(gameMode, this.currentQuestion, this.modeState, maxReveal);
+      if (res.revealedCount > 0) {
+        this.likeRevealedCount += res.revealedCount;
+        this._emitVoice(buildLetterRevealLine(gameMode), 'medium', 'letter_reveal');
+        this.emit('mode_progress', {
+          gameMode,
+          questionId: this.currentQuestion.id,
+          modeState: structuredClone(this.modeState)
+        });
+      }
+    }
+    this.emit('like_progress', {
+      likes: this.likes,
+      target: Math.max(1, Number(settings.wordLikeStep) || 50),
+      likeReveals: this.likeRevealedCount,
+      fiftyFiftyTriggered: true,
+      newlyTriggered: true,
+      eliminatedIndices: [...this.eliminatedIndices]
+    });
+  }
+
+  _swapCurrentQuestion() {
+    if (!this.running || this.phase !== 'QUESTION' || !this.currentQuestion) return false;
+    const settings = this.settingsStore.get();
+    const settingsMode = settings.gameMode || 'quiz';
+    const nextQ = this.questionStore.nextQuestion(
+      settings.enabledCategories,
+      null,
+      this.matchUsedQuestionIds,
+      settingsMode,
+      settings.enabledGameModes
+    );
+    if (!nextQ) return false;
+    this._beginQuestionWith(nextQ, null, { keepQuestionNumber: true });
+    return true;
   }
 
   _maybeEmitRandomMatchLine(settings) {
@@ -757,11 +845,13 @@ export class GameEngine extends EventEmitter {
       const speedRatio = this.questionTotalMs > 0
         ? Math.max(0, Math.min(1, ans.remainingMs / this.questionTotalMs))
         : 0;
-      const baseAndSpeed = 500 + Math.round(500 * speedRatio);
+      const questionPoints = Number(this.currentQuestion?.points) || 1000;
+      const base = Math.round(questionPoints * 0.5);
+      const speedBonus = Math.round((questionPoints - base) * speedRatio);
+      const baseAndSpeed = base + speedBonus;
       const streakBonus = Math.min(0.5, Math.max(0, (player.streak - 1) * 0.1));
       const streakMultiplier = 1 + streakBonus;
-      const giftMultiplier = this.getActiveMultiplier(ans.userId);
-      const points = Math.round(baseAndSpeed * streakMultiplier * giftMultiplier * (player.isBot ? botScoreFactor(player.userId) : 1));
+      const points = Math.round(baseAndSpeed * streakMultiplier * (player.isBot ? botScoreFactor(player.userId) : 1));
 
       player.score += points;
       player.lastDelta = points;
@@ -772,7 +862,6 @@ export class GameEngine extends EventEmitter {
           nickname: player.nickname,
           avatar: player.avatar,
           points,
-          giftMultiplier,
           streak: player.streak,
           answeredAt: ans.answeredAt
         }
@@ -1128,6 +1217,22 @@ export class GameEngine extends EventEmitter {
     });
   }
 
+  _classifyGift(giftName, totalDiamonds, settings) {
+    const raw = String(giftName || '').trim().toLowerCase();
+    if (/hoa\s*h[ồo]ng|\brose\b/.test(raw)) return 'rose';
+    if (/b[áa]nh\s*v[òo]ng|doughnut|donut/.test(raw)) return 'doughnut';
+    if (/heo\s*may\s*m[ắa]n|lucky\s*piggy|\bpiggy\b/.test(raw)) return 'piggy';
+    if (/c[ỏo]\s*(b[ốo]n|4)\s*l[áa]|four[\s-]*leaf\s*clover|\bclover\b/.test(raw)) return 'clover';
+    if (/b[ắa]n\s*tim|finger\s*heart|heart\s*shoot|heart\s*me/.test(raw)) return 'heart_shoot';
+    if (/^ok$|\bok\b/.test(raw)) return 'ok';
+
+    const mediumThreshold = Number(settings.giftMediumDiamonds) || 10;
+    const shieldThreshold = Math.max(mediumThreshold + 1, Number(settings.giftShieldDiamonds) || 50);
+    if (totalDiamonds < mediumThreshold) return 'rose';
+    if (totalDiamonds < shieldThreshold) return 'piggy';
+    return 'ok';
+  }
+
   handleGift({ userId, nickname, avatar = '', giftName = 'Quà tặng', diamondCount = 1, repeatCount = 1 }) {
     if (!this.running) return;
     if (this.phase === 'LOBBY') {
@@ -1136,41 +1241,71 @@ export class GameEngine extends EventEmitter {
     const settings = this.settingsStore.get();
     const totalDiamonds = Math.max(1, Math.round((Number(diamondCount) || 1) * (Number(repeatCount) || 1)));
     const player = this._ensurePlayer(userId, nickname, avatar);
+    const kind = this._classifyGift(giftName, totalDiamonds, settings);
 
-    const mediumThreshold = Number(settings.giftMediumDiamonds) || 10;
-    const shieldThreshold = Math.max(mediumThreshold + 1, Number(settings.giftShieldDiamonds) || 50);
-    const largeThreshold = Math.max(shieldThreshold + 1, Number(settings.giftLargeDiamonds) || 100);
-
-    // Đồng nhất cho cả 3 game: mỗi phần quà = 1 trợ giúp duy nhất (không +5s, tách riêng Khiên)
     let tier = 'small';
-    let multiplier = 2;
-    let effectText = 'Nhân x2 điểm!';
+    let effectText = 'Mở tối đa gợi ý cho cả phòng!';
     let voicePriority = 'medium';
 
-    if (totalDiamonds >= largeThreshold) {
-      tier = 'large';
-      multiplier = 5;
-      effectText = 'Nhân x5 điểm!';
-      voicePriority = 'high';
-    } else if (totalDiamonds >= shieldThreshold) {
-      tier = 'shield';
-      multiplier = 1;
-      player.streakShields += 1;
-      effectText = 'Khiên giữ chuỗi thắng!';
-      voicePriority = 'high';
-    } else if (totalDiamonds >= mediumThreshold) {
+    if (kind === 'rose') {
+      tier = 'small';
+      effectText = 'Mở tối đa gợi ý cho cả phòng!';
+      if (this.phase === 'QUESTION' && this.currentQuestion) {
+        this._applyRoseMaxHelp(settings);
+      } else {
+        this.pendingRoseHelp = true;
+      }
+    } else if (kind === 'doughnut') {
       tier = 'medium';
-      multiplier = 3;
-      effectText = 'Nhân x3 điểm!';
       voicePriority = 'high';
-    }
-
-    if (multiplier > 1) {
-      const targetMap = this.phase === 'QUESTION'
-        ? this.currentQuestionMultipliers
-        : this.nextQuestionMultipliers;
-      const prev = targetMap.get(player.userId) || 1;
-      targetMap.set(player.userId, Math.max(prev, multiplier));
+      const swapped = this._swapCurrentQuestion();
+      effectText = swapped ? 'Đổi ngay câu hỏi mới!' : 'Đã nhận quà đổi câu hỏi!';
+    } else if (kind === 'piggy') {
+      tier = 'medium';
+      voicePriority = 'high';
+      this.matchQuestionOffset = Math.min(10, this.matchQuestionOffset + 1);
+      effectText = `Tăng +1 câu hỏi (Trận: ${this._effectiveQuestionsPerMatch(settings)} câu)!`;
+    } else if (kind === 'clover') {
+      tier = 'medium';
+      voicePriority = 'high';
+      const base = Math.max(1, Number(settings.questionsPerMatch) || 1);
+      const minTotal = Math.max(1, this.questionNumber);
+      if (base + this.matchQuestionOffset > minTotal) {
+        this.matchQuestionOffset -= 1;
+      }
+      effectText = `Bớt 1 câu hỏi (Trận: ${this._effectiveQuestionsPerMatch(settings)} câu)!`;
+    } else if (kind === 'heart_shoot') {
+      tier = 'shield';
+      voicePriority = 'high';
+      let brokeCount = 0;
+      for (const p of this.players.values()) {
+        if (p.streakShields > 0) {
+          p.streakShields = 0;
+          brokeCount += 1;
+        } else if (p.streak > 0) {
+          p.brokenStreak = p.streak;
+          p.streak = 0;
+          brokeCount += 1;
+        }
+      }
+      effectText = brokeCount > 0 ? 'Phá khiên & phá chuỗi cả sân!' : 'Bắn tim phá chuỗi cả sân!';
+    } else if (kind === 'ok') {
+      tier = 'large';
+      voicePriority = 'high';
+      let restoredCount = 0;
+      for (const p of this.players.values()) {
+        if (p.brokenStreak > 0) {
+          p.streak = Math.max(p.streak, p.brokenStreak);
+          p.brokenStreak = 0;
+          restoredCount += 1;
+        }
+      }
+      if (restoredCount > 0) {
+        effectText = `Khôi phục chuỗi cho cả sân (${restoredCount} người)!`;
+      } else {
+        player.streakShields += 1;
+        effectText = 'Cấp 1 Khiên bảo vệ chuỗi!';
+      }
     }
 
     const payload = {
@@ -1178,13 +1313,14 @@ export class GameEngine extends EventEmitter {
       nickname: player.nickname,
       avatar: player.avatar,
       giftName: String(giftName || 'Quà tặng'),
+      giftKind: kind,
       diamonds: totalDiamonds,
       tier,
-      multiplier,
       effectText
     };
 
     this.emit('gift_event', payload);
+    this.emit('state', this.getPublicState());
     this._giftThanker.bigDiamonds = settings.giftMediumDiamonds;
     const level = this._ttsLevel();
     const allowGiftVoice = level === 'normal' || (level === 'low' && tier !== 'small');
@@ -1340,7 +1476,7 @@ export class GameEngine extends EventEmitter {
       pendingLetterReveals: this.pendingLetterReveals,
       matchNumber: this.matchNumber,
       questionNumber: this.questionNumber,
-      questionsPerMatch: settings.questionsPerMatch,
+      questionsPerMatch: this._effectiveQuestionsPerMatch(settings),
       phase: this.phase,
       remainingMs,
       totalMs: this.phase === 'QUESTION'

@@ -63,13 +63,6 @@ export function buildModeAnnounceLine(questionNumber, gameType) {
   ]);
 }
 
-function multiplierLabel(mult) {
-  if (mult === 2) return 'nhân đôi điểm';
-  if (mult === 3) return 'nhân ba điểm';
-  if (mult === 5) return 'nhân năm điểm';
-  return `nhân ${mult} điểm`;
-}
-
 export function buildLeaderboardLine(topOrName, score) {
   const top = Array.isArray(topOrName)
     ? topOrName
@@ -80,15 +73,10 @@ export function buildLeaderboardLine(topOrName, score) {
   top.slice(0, 3).forEach((p, idx) => {
     if (!p || p.score <= 0) return;
     const rank = Number(p.rank) || (idx + 1);
-    const mult = Number(p.multiplier) || 1;
     const jump = Number(p.jump) || 0;
     const movedUp = Boolean(p.movedUp);
     const prevHolder = p.overtakenName;
 
-    if (mult > 1 && movedUp) {
-      parts.push(`Với trợ giúp ${multiplierLabel(mult)}, ${p.name} đã xuất sắc vươn lên vị trí top ${rank} với ${p.score} điểm!`);
-      return;
-    }
     if (jump >= 3) {
       if (prevHolder) {
         parts.push(`${p.name} đã xuất sắc bứt phá tăng ${jump} bậc để chiếm lấy vị trí top ${rank} từ tay của ${prevHolder}!`);
