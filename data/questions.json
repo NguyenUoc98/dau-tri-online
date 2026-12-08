@@ -20150,806 +20150,6 @@
     "correctIndex": 3
   },
   {
-    "id": "ve-starter-01",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Hạnh phúc",
-    "partOfSpeech": "adj",
-    "answer": "happy"
-  },
-  {
-    "id": "ve-starter-02",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Buồn bã",
-    "partOfSpeech": "adj",
-    "answer": "sad"
-  },
-  {
-    "id": "ve-starter-03",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Tức giận",
-    "partOfSpeech": "adj",
-    "answer": "angry"
-  },
-  {
-    "id": "ve-starter-04",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Mệt mỏi",
-    "partOfSpeech": "adj",
-    "answer": "tired"
-  },
-  {
-    "id": "ve-starter-05",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Sợ hãi",
-    "partOfSpeech": "adj",
-    "answer": "scared"
-  },
-  {
-    "id": "ve-starter-06",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Biết ơn",
-    "partOfSpeech": "adj",
-    "answer": "grateful"
-  },
-  {
-    "id": "ve-starter-07",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Lo lắng",
-    "partOfSpeech": "adj",
-    "answer": "worried"
-  },
-  {
-    "id": "ve-starter-08",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Hào hứng",
-    "partOfSpeech": "adj",
-    "answer": "excited"
-  },
-  {
-    "id": "ve-starter-09",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Tự hào",
-    "partOfSpeech": "adj",
-    "answer": "proud"
-  },
-  {
-    "id": "ve-starter-10",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Ngạc nhiên",
-    "partOfSpeech": "adj",
-    "answer": "surprised"
-  },
-  {
-    "id": "ve-starter-11",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Bình tĩnh",
-    "partOfSpeech": "adj",
-    "answer": "calm"
-  },
-  {
-    "id": "ve-starter-12",
-    "type": "vi_to_en",
-    "category": "Cảm xúc",
-    "promptVi": "Cô đơn",
-    "partOfSpeech": "adj",
-    "answer": "lonely"
-  },
-  {
-    "id": "ve-starter-13",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Kiên nhẫn",
-    "partOfSpeech": "adj",
-    "answer": "patient"
-  },
-  {
-    "id": "ve-starter-14",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Tự tin",
-    "partOfSpeech": "adj",
-    "answer": "confident"
-  },
-  {
-    "id": "ve-starter-15",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Thông minh",
-    "partOfSpeech": "adj",
-    "answer": "smart"
-  },
-  {
-    "id": "ve-starter-16",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Dũng cảm",
-    "partOfSpeech": "adj",
-    "answer": "brave"
-  },
-  {
-    "id": "ve-starter-17",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Thân thiện",
-    "partOfSpeech": "adj",
-    "answer": "friendly"
-  },
-  {
-    "id": "ve-starter-18",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Lười biếng",
-    "partOfSpeech": "adj",
-    "answer": "lazy"
-  },
-  {
-    "id": "ve-starter-19",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Trung thực",
-    "partOfSpeech": "adj",
-    "answer": "honest"
-  },
-  {
-    "id": "ve-starter-20",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Hào phóng",
-    "partOfSpeech": "adj",
-    "answer": "generous"
-  },
-  {
-    "id": "ve-starter-21",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Khiêm tốn",
-    "partOfSpeech": "adj",
-    "answer": "humble"
-  },
-  {
-    "id": "ve-starter-22",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Chăm chỉ",
-    "partOfSpeech": "adj",
-    "answer": "hardworking"
-  },
-  {
-    "id": "ve-starter-23",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Lịch sự",
-    "partOfSpeech": "adj",
-    "answer": "polite"
-  },
-  {
-    "id": "ve-starter-24",
-    "type": "vi_to_en",
-    "category": "Tính cách",
-    "promptVi": "Cẩn thận",
-    "partOfSpeech": "adj",
-    "answer": "careful"
-  },
-  {
-    "id": "ve-starter-25",
-    "type": "vi_to_en",
-    "category": "Giao tiếp",
-    "promptVi": "Cảm ơn bạn",
-    "partOfSpeech": "phrase",
-    "answer": "thank you"
-  },
-  {
-    "id": "ve-starter-26",
-    "type": "vi_to_en",
-    "category": "Giao tiếp",
-    "promptVi": "Xin lỗi",
-    "partOfSpeech": "adj",
-    "answer": "sorry"
-  },
-  {
-    "id": "ve-starter-27",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Bắt đầu",
-    "partOfSpeech": "v",
-    "answer": "start"
-  },
-  {
-    "id": "ve-starter-28",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Hoàn thành",
-    "partOfSpeech": "v",
-    "answer": "finish"
-  },
-  {
-    "id": "ve-starter-29",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Giúp đỡ",
-    "partOfSpeech": "v",
-    "answer": "help"
-  },
-  {
-    "id": "ve-starter-30",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Sửa chữa",
-    "partOfSpeech": "v",
-    "answer": "repair"
-  },
-  {
-    "id": "ve-starter-31",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Nhận được",
-    "partOfSpeech": "v",
-    "answer": "receive"
-  },
-  {
-    "id": "ve-starter-32",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Mua",
-    "partOfSpeech": "v",
-    "answer": "buy"
-  },
-  {
-    "id": "ve-starter-33",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Xây dựng",
-    "partOfSpeech": "v",
-    "answer": "build"
-  },
-  {
-    "id": "ve-starter-34",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Phá hủy",
-    "partOfSpeech": "v",
-    "answer": "destroy"
-  },
-  {
-    "id": "ve-starter-35",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Dừng lại",
-    "partOfSpeech": "v",
-    "answer": "stop"
-  },
-  {
-    "id": "ve-starter-36",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Cho phép",
-    "partOfSpeech": "v",
-    "answer": "allow"
-  },
-  {
-    "id": "ve-starter-37",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Ngăn chặn",
-    "partOfSpeech": "v",
-    "answer": "prevent"
-  },
-  {
-    "id": "ve-starter-38",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Giải thích",
-    "partOfSpeech": "v",
-    "answer": "explain"
-  },
-  {
-    "id": "ve-starter-39",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Từ chối",
-    "partOfSpeech": "v",
-    "answer": "refuse"
-  },
-  {
-    "id": "ve-starter-40",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Thu thập",
-    "partOfSpeech": "v",
-    "answer": "collect"
-  },
-  {
-    "id": "ve-starter-41",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Cải thiện",
-    "partOfSpeech": "v",
-    "answer": "improve"
-  },
-  {
-    "id": "ve-starter-42",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Đạt được",
-    "partOfSpeech": "v",
-    "answer": "achieve"
-  },
-  {
-    "id": "ve-starter-43",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Tăng lên",
-    "partOfSpeech": "v",
-    "answer": "increase"
-  },
-  {
-    "id": "ve-starter-44",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Giảm xuống",
-    "partOfSpeech": "v",
-    "answer": "reduce"
-  },
-  {
-    "id": "ve-starter-45",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Bảo vệ",
-    "partOfSpeech": "v",
-    "answer": "protect"
-  },
-  {
-    "id": "ve-starter-46",
-    "type": "vi_to_en",
-    "category": "Hành động",
-    "promptVi": "Khuyến khích",
-    "partOfSpeech": "v",
-    "answer": "encourage"
-  },
-  {
-    "id": "ve-starter-47",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Khổng lồ",
-    "partOfSpeech": "adj",
-    "answer": "huge"
-  },
-  {
-    "id": "ve-starter-48",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Nhỏ bé",
-    "partOfSpeech": "adj",
-    "answer": "small"
-  },
-  {
-    "id": "ve-starter-49",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Xuất sắc",
-    "partOfSpeech": "adj",
-    "answer": "excellent"
-  },
-  {
-    "id": "ve-starter-50",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Tồi tệ",
-    "partOfSpeech": "adj",
-    "answer": "terrible"
-  },
-  {
-    "id": "ve-starter-51",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Xinh đẹp",
-    "partOfSpeech": "adj",
-    "answer": "beautiful"
-  },
-  {
-    "id": "ve-starter-52",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Rẻ",
-    "partOfSpeech": "adj",
-    "answer": "cheap"
-  },
-  {
-    "id": "ve-starter-53",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Đắt đỏ",
-    "partOfSpeech": "adj",
-    "answer": "expensive"
-  },
-  {
-    "id": "ve-starter-54",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Nhanh",
-    "partOfSpeech": "adj",
-    "answer": "fast"
-  },
-  {
-    "id": "ve-starter-55",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Chậm",
-    "partOfSpeech": "adj",
-    "answer": "slow"
-  },
-  {
-    "id": "ve-starter-56",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Khó khăn",
-    "partOfSpeech": "adj",
-    "answer": "difficult"
-  },
-  {
-    "id": "ve-starter-57",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Dễ dàng",
-    "partOfSpeech": "adj",
-    "answer": "easy"
-  },
-  {
-    "id": "ve-starter-58",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Quan trọng",
-    "partOfSpeech": "adj",
-    "answer": "important"
-  },
-  {
-    "id": "ve-starter-59",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Cần thiết",
-    "partOfSpeech": "adj",
-    "answer": "necessary"
-  },
-  {
-    "id": "ve-starter-60",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Nổi tiếng",
-    "partOfSpeech": "adj",
-    "answer": "famous"
-  },
-  {
-    "id": "ve-starter-61",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Kỳ lạ",
-    "partOfSpeech": "adj",
-    "answer": "strange"
-  },
-  {
-    "id": "ve-starter-62",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Cổ xưa",
-    "partOfSpeech": "adj",
-    "answer": "ancient"
-  },
-  {
-    "id": "ve-starter-63",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Hiện đại",
-    "partOfSpeech": "adj",
-    "answer": "modern"
-  },
-  {
-    "id": "ve-starter-64",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Sạch sẽ",
-    "partOfSpeech": "adj",
-    "answer": "clean"
-  },
-  {
-    "id": "ve-starter-65",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "An toàn",
-    "partOfSpeech": "adj",
-    "answer": "safe"
-  },
-  {
-    "id": "ve-starter-66",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Nguy hiểm",
-    "partOfSpeech": "adj",
-    "answer": "dangerous"
-  },
-  {
-    "id": "ve-starter-67",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Yên tĩnh",
-    "partOfSpeech": "adj",
-    "answer": "quiet"
-  },
-  {
-    "id": "ve-starter-68",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Rõ ràng",
-    "partOfSpeech": "adj",
-    "answer": "clear"
-  },
-  {
-    "id": "ve-starter-69",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Hiếm",
-    "partOfSpeech": "adj",
-    "answer": "rare"
-  },
-  {
-    "id": "ve-starter-70",
-    "type": "vi_to_en",
-    "category": "Miêu tả",
-    "promptVi": "Đa dạng",
-    "partOfSpeech": "adj",
-    "answer": "diverse"
-  },
-  {
-    "id": "ve-starter-71",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Kinh nghiệm",
-    "partOfSpeech": "n",
-    "answer": "experience"
-  },
-  {
-    "id": "ve-starter-72",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Cơ hội",
-    "partOfSpeech": "n",
-    "answer": "opportunity"
-  },
-  {
-    "id": "ve-starter-73",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Sự nghiệp",
-    "partOfSpeech": "n",
-    "answer": "career"
-  },
-  {
-    "id": "ve-starter-74",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Nhiệm vụ",
-    "partOfSpeech": "n",
-    "answer": "task"
-  },
-  {
-    "id": "ve-starter-75",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Mục tiêu",
-    "partOfSpeech": "n",
-    "answer": "goal"
-  },
-  {
-    "id": "ve-starter-76",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Thành công",
-    "partOfSpeech": "n",
-    "answer": "success"
-  },
-  {
-    "id": "ve-starter-77",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Vấn đề",
-    "partOfSpeech": "n",
-    "answer": "problem"
-  },
-  {
-    "id": "ve-starter-78",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Giải pháp",
-    "partOfSpeech": "n",
-    "answer": "solution"
-  },
-  {
-    "id": "ve-starter-79",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Kết quả",
-    "partOfSpeech": "n",
-    "answer": "result"
-  },
-  {
-    "id": "ve-starter-80",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Lợi ích",
-    "partOfSpeech": "n",
-    "answer": "benefit"
-  },
-  {
-    "id": "ve-starter-81",
-    "type": "vi_to_en",
-    "category": "Công việc",
-    "promptVi": "Bất lợi",
-    "partOfSpeech": "n",
-    "answer": "disadvantage"
-  },
-  {
-    "id": "ve-starter-82",
-    "type": "vi_to_en",
-    "category": "Học tập",
-    "promptVi": "Kiến thức",
-    "partOfSpeech": "n",
-    "answer": "knowledge"
-  },
-  {
-    "id": "ve-starter-83",
-    "type": "vi_to_en",
-    "category": "Học tập",
-    "promptVi": "Ý tưởng",
-    "partOfSpeech": "n",
-    "answer": "idea"
-  },
-  {
-    "id": "ve-starter-84",
-    "type": "vi_to_en",
-    "category": "Học tập",
-    "promptVi": "Ý kiến",
-    "partOfSpeech": "n",
-    "answer": "opinion"
-  },
-  {
-    "id": "ve-starter-85",
-    "type": "vi_to_en",
-    "category": "Học tập",
-    "promptVi": "Sai lầm",
-    "partOfSpeech": "n",
-    "answer": "mistake"
-  },
-  {
-    "id": "ve-starter-86",
-    "type": "vi_to_en",
-    "category": "Học tập",
-    "promptVi": "Thông tin",
-    "partOfSpeech": "n",
-    "answer": "information"
-  },
-  {
-    "id": "ve-starter-87",
-    "type": "vi_to_en",
-    "category": "Thiên nhiên",
-    "promptVi": "Đại dương",
-    "partOfSpeech": "n",
-    "answer": "ocean"
-  },
-  {
-    "id": "ve-starter-88",
-    "type": "vi_to_en",
-    "category": "Thiên nhiên",
-    "promptVi": "Bình minh",
-    "partOfSpeech": "n",
-    "answer": "sunrise"
-  },
-  {
-    "id": "ve-starter-89",
-    "type": "vi_to_en",
-    "category": "Thiên nhiên",
-    "promptVi": "Hoàng hôn",
-    "partOfSpeech": "n",
-    "answer": "sunset"
-  },
-  {
-    "id": "ve-starter-90",
-    "type": "vi_to_en",
-    "category": "Thiên nhiên",
-    "promptVi": "Môi trường",
-    "partOfSpeech": "n",
-    "answer": "environment"
-  },
-  {
-    "id": "ve-starter-91",
-    "type": "vi_to_en",
-    "category": "Thiên nhiên",
-    "promptVi": "Thời tiết",
-    "partOfSpeech": "n",
-    "answer": "weather"
-  },
-  {
-    "id": "ve-starter-92",
-    "type": "vi_to_en",
-    "category": "Đời sống",
-    "promptVi": "Gia đình",
-    "partOfSpeech": "n",
-    "answer": "family"
-  },
-  {
-    "id": "ve-starter-93",
-    "type": "vi_to_en",
-    "category": "Đời sống",
-    "promptVi": "Bạn bè",
-    "partOfSpeech": "n",
-    "answer": "friend"
-  },
-  {
-    "id": "ve-starter-94",
-    "type": "vi_to_en",
-    "category": "Đời sống",
-    "promptVi": "Đối thủ",
-    "partOfSpeech": "n",
-    "answer": "opponent"
-  },
-  {
-    "id": "ve-starter-95",
-    "type": "vi_to_en",
-    "category": "Đời sống",
-    "promptVi": "Tự do",
-    "partOfSpeech": "n",
-    "answer": "freedom"
-  },
-  {
-    "id": "ve-starter-96",
-    "type": "vi_to_en",
-    "category": "Đời sống",
-    "promptVi": "Sức khỏe",
-    "partOfSpeech": "n",
-    "answer": "health"
-  },
-  {
-    "id": "ve-starter-97",
-    "type": "vi_to_en",
-    "category": "Du lịch",
-    "promptVi": "Khách du lịch",
-    "partOfSpeech": "n",
-    "answer": "tourist"
-  },
-  {
-    "id": "ve-starter-98",
-    "type": "vi_to_en",
-    "category": "Du lịch",
-    "promptVi": "Hành trình",
-    "partOfSpeech": "n",
-    "answer": "journey"
-  },
-  {
-    "id": "ve-starter-99",
-    "type": "vi_to_en",
-    "category": "Du lịch",
-    "promptVi": "Kỷ niệm",
-    "partOfSpeech": "n",
-    "answer": "memory"
-  },
-  {
-    "id": "ve-starter-100",
-    "type": "vi_to_en",
-    "category": "Đời sống",
-    "promptVi": "Mối nguy hiểm",
-    "partOfSpeech": "n",
-    "answer": "danger"
-  },
-  {
     "id": "ws-starter-001",
     "type": "word_scramble",
     "category": "Từ láy & Tính từ",
@@ -25013,7 +24213,7 @@
     "id": "hw-starter-081",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "PHỞ BÒ HÀ NỘI",
+    "answer": "PHỞ BÒ",
     "hint": "Tô nước dùng xương hầm thảo quả quế hồi trứ danh của thủ đô"
   },
   {
@@ -25104,7 +24304,7 @@
     "id": "hw-starter-094",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "BÁNH ĐẬU XANH HẢI DƯƠNG",
+    "answer": "BÁNH ĐẬU XANH",
     "hint": "Thỏi bánh vuông nhỏ tan mịn ngọt ngào rất hợp nhâm nhi trà nóng"
   },
   {
@@ -25118,7 +24318,7 @@
     "id": "hw-starter-096",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "CHÈ KHO NAM ĐỊNH",
+    "answer": "CHÈ KHO",
     "hint": "Món đỗ xanh quấy đặc sánh mịn thơm thảo quả dịp Tết cổ truyền"
   },
   {
@@ -25127,13 +24327,6 @@
     "category": "Ẩm thực Việt Nam",
     "answer": "BÚN CÁ RÔ ĐỒNG",
     "hint": "Món nước dân dã ngọt thanh với thịt cá đồng rim gừng săn chắc"
-  },
-  {
-    "id": "hw-starter-098",
-    "type": "hidden_word",
-    "category": "Ẩm thực Việt Nam",
-    "answer": "MIẾN DONG BẮC KẠN",
-    "hint": "Sợi miến trong dai tự nhiên làm từ củ dong riềng vùng núi cao"
   },
   {
     "id": "hw-starter-099",
@@ -25146,35 +24339,28 @@
     "id": "hw-starter-100",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "BÁNH HẠT DẺ SAPA",
+    "answer": "BÁNH HẠT DẺ",
     "hint": "Chiếc bánh nướng tròn nhân nghiền bùi béo thơm bơ giữa trời lạnh"
   },
   {
     "id": "hw-starter-101",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "PHỞ CHUA LẠNG SƠN",
-    "hint": "Món phở trộn nước sốt chua ngọt sánh mịn kèm khoai môn chiên"
+    "answer": "PHỞ CHUA",
+    "hint": "Món phở trộn nước sốt chua ngọt sánh mịn kèm khoai môn chiên của Lạng Sơn"
   },
   {
     "id": "hw-starter-102",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "KHÂU NHỤC TIÊN YÊN",
+    "answer": "KHÂU NHỤC",
     "hint": "Món thịt ba chỉ hấp cách thủy nhiều giờ mềm rục đậm vị miền Đông"
-  },
-  {
-    "id": "hw-starter-103",
-    "type": "hidden_word",
-    "category": "Ẩm thực Việt Nam",
-    "answer": "CHÁO ẤU TẨU HÀ GIANG",
-    "hint": "Món cháo đêm vùng cao hơi đắng bùi giúp ấm bụng giải cảm"
   },
   {
     "id": "hw-starter-104",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "BÁNH CUỐN NÓNG CAO BẰNG",
+    "answer": "BÁNH CUỐN",
     "hint": "Món bánh tráng mỏng ăn ngập trong bát nước hầm xương trứng nóng"
   },
   {
@@ -25188,14 +24374,14 @@
     "id": "hw-starter-106",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "TƯƠNG BẦN HƯNG YÊN",
+    "answer": "TƯƠNG BẦN",
     "hint": "Thức chấm lên men vàng sánh từ gạo nếp cái hoa vàng và đỗ tương"
   },
   {
     "id": "hw-starter-107",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "BÁNH CÁY LÀNG NGUYỄN",
+    "answer": "BÁNH CÁY",
     "hint": "Đặc sản Thái Bình dẻo giòn cay ấm gừng lạc vừng mứt bí"
   },
   {
@@ -25216,7 +24402,7 @@
     "id": "hw-starter-110",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "KẸO CU ĐƠ HÀ TĨNH",
+    "answer": "KẸO CU ĐƠ",
     "hint": "Hai miếng bánh đa vừng giòn ép giữa lớp mật mía lạc rang dẻo"
   },
   {
@@ -25276,24 +24462,17 @@
     "hint": "Món tiềm thuốc bắc bổ dưỡng đựng trong thố đất nóng ở Phú Yên"
   },
   {
-    "id": "hw-starter-119",
-    "type": "hidden_word",
-    "category": "Ẩm thực Việt Nam",
-    "answer": "BÚN CHẢ CÁ NHA TRANG",
-    "hint": "Tô nước dùng nấu xương cá biển trong ngọt không hề tanh"
-  },
-  {
     "id": "hw-starter-120",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "NEM NƯỚNG NINH HÒA",
+    "answer": "NEM NƯỚNG",
     "hint": "Thịt quết nướng xiên ăn kèm bánh tráng chiên giòn và sốt nếp"
   },
   {
     "id": "hw-starter-121",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "BÁNH CĂN ĐÀ LẠT",
+    "answer": "BÁNH CĂN",
     "hint": "Cặp bánh bột gạo nướng khuôn đất chấm xíu mại hành mỡ nóng hổi"
   },
   {
@@ -25321,14 +24500,14 @@
     "id": "hw-starter-125",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "BÚN QUẬY PHÚ QUỐC",
+    "answer": "BÚN QUẬY",
     "hint": "Tô bún tươi ép tại chỗ quậy chín chả tôm cá trong nước sôi"
   },
   {
     "id": "hw-starter-126",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "GỎI CÁ TRÍCH ĐẢO NGỌC",
+    "answer": "GỎI CÁ TRÍCH",
     "hint": "Đặc sản Kiên Giang trộn dừa nạo hành tây cuốn bánh tráng chấm đậu"
   },
   {
@@ -25342,7 +24521,7 @@
     "id": "hw-starter-128",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "HỦ TIẾU MỸ THO",
+    "answer": "HỦ TIẾU",
     "hint": "Món sợi gạo Gò Cát dai trong ăn cùng sườn non hải sản Tiền Giang"
   },
   {
@@ -25398,7 +24577,7 @@
     "id": "hw-starter-136",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "TRÀ SEN TÂY HỒ",
+    "answer": "TRÀ SEN",
     "hint": "Danh trà ướp tỉ mỉ hàng nghìn gạo sen Bách Diệp thơm thanh khiết"
   },
   {
@@ -25412,14 +24591,14 @@
     "id": "hw-starter-138",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "BÁNH CHƯNG GÙ HÀ GIANG",
+    "answer": "BÁNH CHƯNG GÙ",
     "hint": "Chiếc bánh Tết gói lá giềng xanh mướt có lưng cong của người Tày"
   },
   {
     "id": "hw-starter-139",
     "type": "hidden_word",
     "category": "Ẩm thực Việt Nam",
-    "answer": "XÔI NGŨ SẮC TÂY BẮC",
+    "answer": "XÔI NGŨ SẮC",
     "hint": "Mâm nếp năm màu nhuộm từ lá cây rừng tượng trưng ngũ hành may mắn"
   },
   {
@@ -25468,7 +24647,7 @@
     "id": "hw-starter-146",
     "type": "hidden_word",
     "category": "Địa danh nổi tiếng",
-    "answer": "THÀNH PHỐ ĐÀ LẠT",
+    "answer": "ĐÀ LẠT",
     "hint": "Xứ sở sương mù ngàn thông và muôn sắc hoa trên cao nguyên Lâm Viên"
   },
   {
@@ -25510,7 +24689,7 @@
     "id": "hw-starter-152",
     "type": "hidden_word",
     "category": "Địa danh nổi tiếng",
-    "answer": "RUỘNG BẬC THANG HOÀNG SU PHÌ",
+    "answer": "HOÀNG SU PHÌ",
     "hint": "Danh thắng nương lúa xếp tầng kỳ vĩ trên sườn núi Hà Giang"
   },
   {
@@ -25545,7 +24724,7 @@
     "id": "hw-starter-157",
     "type": "hidden_word",
     "category": "Địa danh nổi tiếng",
-    "answer": "ĐỀN HÙNG PHÚ THỌ",
+    "answer": "ĐỀN HÙNG",
     "hint": "Quần thể đền thờ các Vua Hùng trên núi Nghĩa Lĩnh đất Phong Châu"
   },
   {
@@ -25573,7 +24752,7 @@
     "id": "hw-starter-161",
     "type": "hidden_word",
     "category": "Địa danh nổi tiếng",
-    "answer": "CHÙA HƯƠNG HÀ NỘI",
+    "answer": "CHÙA HƯƠNG",
     "hint": "Danh thắng tâm linh suối Yến động Hương Tích nức tiếng mùa lễ hội"
   },
   {
@@ -25832,21 +25011,21 @@
     "id": "hw-starter-198",
     "type": "hidden_word",
     "category": "Địa danh nổi tiếng",
-    "answer": "ĐÈO Ô QUY HỒ",
+    "answer": "Ô QUY HỒ",
     "hint": "Cung đèo dài hùng vĩ săn biển mây bồng bềnh nối Lào Cai Lai Châu"
   },
   {
     "id": "hw-starter-199",
     "type": "hidden_word",
     "category": "Địa danh nổi tiếng",
-    "answer": "ĐÈO KHÂU PHẠ",
+    "answer": "KHÂU PHẠ",
     "hint": "Đỉnh đèo sừng bò nổi tiếng với mùa dù lượn bay trên thung lũng lúa"
   },
   {
     "id": "hw-starter-200",
     "type": "hidden_word",
     "category": "Địa danh nổi tiếng",
-    "answer": "ĐẢO BẠCH LONG VĨ",
+    "answer": "BẠCH LONG VĨ",
     "hint": "Hòn đảo xa bờ nhất của Việt Nam nằm giữa vịnh Bắc Bộ"
   },
   {
@@ -25937,7 +25116,7 @@
     "id": "hw-starter-213",
     "type": "hidden_word",
     "category": "Lịch sử & Danh nhân",
-    "answer": "BÀ TRIỆU THỊ TRINH",
+    "answer": "BÀ TRIỆU",
     "hint": "Nữ anh hùng xứ Thanh cưỡi voi ra trận quyết đạp luồng gió dữ"
   },
   {
@@ -26056,7 +25235,7 @@
     "id": "hw-starter-230",
     "type": "hidden_word",
     "category": "Lịch sử & Danh nhân",
-    "answer": "BỘ LUẬT HỒNG ĐỨC",
+    "answer": "HỒNG ĐỨC",
     "hint": "Bộ luật thành văn tiến bộ bậc nhất trong lịch sử phong kiến Việt Nam"
   },
   {
@@ -26098,7 +25277,7 @@
     "id": "hw-starter-236",
     "type": "hidden_word",
     "category": "Lịch sử & Danh nhân",
-    "answer": "NỮ TƯỚNG BÙI THỊ XUÂN",
+    "answer": "BÙI THỊ XUÂN",
     "hint": "Đô đốc dũng mãnh chỉ huy đội tượng binh lừng lẫy triều Tây Sơn"
   },
   {
@@ -26245,7 +25424,7 @@
     "id": "hw-starter-257",
     "type": "hidden_word",
     "category": "Văn học & Nghệ thuật",
-    "answer": "ĐẠI THI HÀO NGUYỄN DU",
+    "answer": "NGUYỄN DU",
     "hint": "Danh nhân văn hóa thế giới quê Tiên Điền Hà Tĩnh giàu lòng nhân đạo"
   },
   {
@@ -26378,15 +25557,15 @@
     "id": "hw-starter-276",
     "type": "hidden_word",
     "category": "Văn học & Nghệ thuật",
-    "answer": "BÀI THƠ VỀ TIỂU ĐỘI XE KHÔNG KÍNH",
-    "hint": "Thơ Phạm Tiến Duật trẻ trung ngang tàng trên tuyến lửa Trường Sơn"
+    "answer": "TIỂU ĐỘI XE KHÔNG KÍNH",
+    "hint": "Bài thơ của Phạm Tiến Duật trẻ trung ngang tàng trên tuyến lửa Trường Sơn"
   },
   {
     "id": "hw-starter-277",
     "type": "hidden_word",
     "category": "Văn học & Nghệ thuật",
-    "answer": "SÓNG XUÂN QUỲNH",
-    "hint": "Thi phẩm tình yêu tha thiết thủy chung mượn hình tượng biển khơi"
+    "answer": "SÓNG",
+    "hint": "Thi phẩm tình yêu tha thiết thủy chung mượn hình tượng biển khơi của nhà thơ Xuân Quỳnh"
   },
   {
     "id": "hw-starter-278",
@@ -26413,14 +25592,14 @@
     "id": "hw-starter-281",
     "type": "hidden_word",
     "category": "Văn học & Nghệ thuật",
-    "answer": "NHẠC SĨ VĂN CAO",
+    "answer": "VĂN CAO",
     "hint": "Nghệ sĩ đa tài sáng tác Trương Chi Suối Mơ và Quốc ca Việt Nam"
   },
   {
     "id": "hw-starter-282",
     "type": "hidden_word",
     "category": "Văn học & Nghệ thuật",
-    "answer": "NHẠC SĨ TRỊNH CÔNG SƠN",
+    "answer": "TRỊNH CÔNG SƠN",
     "hint": "Người viết tình ca sâu lắng với Diễm Xưa và Nối Vòng Tay Lớn"
   },
   {
@@ -26462,7 +25641,7 @@
     "id": "hw-starter-288",
     "type": "hidden_word",
     "category": "Văn học & Nghệ thuật",
-    "answer": "MÚA RỐI NƯỚC VIỆT NAM",
+    "answer": "MÚA RỐI NƯỚC",
     "hint": "Sân khấu mặt hồ truyền thống độc nhất vô nhị với chú Tễu vui tươi"
   },
   {
@@ -26574,7 +25753,7 @@
     "id": "hw-starter-304",
     "type": "hidden_word",
     "category": "Văn học & Nghệ thuật",
-    "answer": "SỰ TÍCH BÁNH CHƯNG BÁNH GIẦY",
+    "answer": "BÁNH CHƯNG BÁNH GIẦY",
     "hint": "Câu chuyện hoàng tử Lang Liêu dâng lễ vật hiếu thảo lên Vua Hùng"
   },
   {
@@ -26648,13 +25827,6 @@
     "hint": "Ngôi nhà nghiên cứu khoa học bay vòng quanh Trái Đất mỗi chín mươi phút"
   },
   {
-    "id": "hw-starter-315",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "CHUỖI XOẮN KÉP DNA",
-    "hint": "Cấu trúc phân tử lưu giữ toàn bộ bản thiết kế di truyền sự sống"
-  },
-  {
     "id": "hw-starter-316",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
@@ -26672,22 +25844,15 @@
     "id": "hw-starter-318",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
-    "answer": "TẦNG Ô DÔN",
+    "answer": "TẦNG OZON",
     "hint": "Lá chắn khí quyển hấp thụ phần lớn bức xạ tử ngoại nguy hiểm"
   },
   {
     "id": "hw-starter-319",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
-    "answer": "KÍNH VIỄN VỌNG KHÔNG GIAN",
+    "answer": "KÍNH VIỄN VỌNG",
     "hint": "Đài quan sát đặt ngoài khí quyển chụp rõ những tinh vân xa thẳm"
-  },
-  {
-    "id": "hw-starter-320",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "ĐIỆN THOẠI THÔNG MINH",
-    "hint": "Thiết bị màn hình cảm ứng bỏ túi tích hợp máy ảnh và mạng toàn cầu"
   },
   {
     "id": "hw-starter-321",
@@ -26707,8 +25872,8 @@
     "id": "hw-starter-323",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
-    "answer": "ĐỊNH LUẬT VẠN VẬT HẤP DẪN",
-    "hint": "Khám phá nổi tiếng của Isaac Newton về lực hút giữa mọi vật chất"
+    "answer": "VẠN VẬT HẤP DẪN",
+    "hint": "Định luật nổi tiếng của Isaac Newton về lực hút giữa mọi vật chất"
   },
   {
     "id": "hw-starter-324",
@@ -26723,20 +25888,6 @@
     "category": "Khoa học & Vũ trụ",
     "answer": "HIỆU ỨNG NHÀ KÍNH",
     "hint": "Hiện tượng khí quyển giữ lại bức xạ nhiệt làm bề mặt hành tinh ấm lên"
-  },
-  {
-    "id": "hw-starter-326",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "NĂNG LƯỢNG TÁI TẠO",
-    "hint": "Nguồn năng lượng sạch từ nắng gió thủy triều không lo cạn kiệt"
-  },
-  {
-    "id": "hw-starter-327",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "ĐIỆN GIÓ NGOÀI KHƠI",
-    "hint": "Những tua bin cánh quạt khổng lồ quay giữa biển tạo dòng điện sạch"
   },
   {
     "id": "hw-starter-328",
@@ -26765,20 +25916,6 @@
     "category": "Khoa học & Vũ trụ",
     "answer": "MÁY TÍNH LƯỢNG TỬ",
     "hint": "Thế hệ siêu máy tính khai thác trạng thái chồng chập hạt hạ nguyên tử"
-  },
-  {
-    "id": "hw-starter-332",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "VỆ TINH ĐỊNH VỊ TOÀN CẦU",
-    "hint": "Hệ thống ngoài quỹ đạo giúp bản đồ điện thoại xác định chính xác vị trí"
-  },
-  {
-    "id": "hw-starter-333",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "TÀU THÁM HIỂM SAO HỎA",
-    "hint": "Robot tự hành lăn bánh phân tích đất đá trên bề mặt hành tinh Đỏ"
   },
   {
     "id": "hw-starter-334",
@@ -26812,7 +25949,7 @@
     "id": "hw-starter-338",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
-    "answer": "TRÁI TIM CON NGƯỜI",
+    "answer": "TRÁI TIM",
     "hint": "Cơ quan bền bỉ đập khoảng một trăm nghìn nhịp mỗi ngày để bơm máu"
   },
   {
@@ -26868,7 +26005,7 @@
     "id": "hw-starter-346",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
-    "answer": "TIA ÍCH QUANG",
+    "answer": "TIA X QUANG",
     "hint": "Bức xạ xuyên qua mô mềm giúp bác sĩ chụp rõ hình ảnh xương gãy"
   },
   {
@@ -26910,15 +26047,8 @@
     "id": "hw-starter-352",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
-    "answer": "MẠNG LƯỚI INTERNET",
+    "answer": "INTERNET",
     "hint": "Hạ tầng kết nối hàng tỷ thiết bị truyền tải tri thức khắp thế giới"
-  },
-  {
-    "id": "hw-starter-353",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "CHỮ NỔI BRAILLE",
-    "hint": "Hệ thống chấm gồ trên giấy giúp người khiếm thị đọc sách bằng ngón tay"
   },
   {
     "id": "hw-starter-354",
@@ -26942,20 +26072,6 @@
     "hint": "Công nghệ sinh trắc học mở khóa thiết bị bằng đường vân đầu ngón"
   },
   {
-    "id": "hw-starter-357",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "XE ĐIỆN TỰ HÀNH",
-    "hint": "Phương tiện giao thông chạy pin dùng cảm biến nhận diện làn đường"
-  },
-  {
-    "id": "hw-starter-358",
-    "type": "hidden_word",
-    "category": "Khoa học & Vũ trụ",
-    "answer": "NHÀ THÔNG MINH",
-    "hint": "Ngôi nhà tự động điều khiển đèn điều hòa rèm cửa bằng giọng nói"
-  },
-  {
     "id": "hw-starter-359",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
@@ -26966,7 +26082,7 @@
     "id": "hw-starter-360",
     "type": "hidden_word",
     "category": "Khoa học & Vũ trụ",
-    "answer": "KÍNH THIÊN VĂN PHẢN XẠ",
+    "answer": "KÍNH THIÊN VĂN",
     "hint": "Thiết bị dùng gương cầu lõm thu gom ánh sáng từ các vì sao mờ"
   },
   {
@@ -27036,7 +26152,7 @@
     "id": "hw-starter-370",
     "type": "hidden_word",
     "category": "Động vật & Sinh thái",
-    "answer": "RÙA XANH ĐẺ TRỨNG",
+    "answer": "RÙA XANH",
     "hint": "Loài bò sát biển vượt ngàn dặm quay về đúng bãi cát xưa sinh nở"
   },
   {
@@ -27169,28 +26285,21 @@
     "id": "hw-starter-389",
     "type": "hidden_word",
     "category": "Động vật & Sinh thái",
-    "answer": "ONG CHÚA ĐẦU ĐÀN",
+    "answer": "ONG CHÚA",
     "hint": "Cá thể duy nhất chuyên đẻ trứng duy trì nòi giống trong tổ sáp mật"
   },
   {
     "id": "hw-starter-390",
     "type": "hidden_word",
     "category": "Động vật & Sinh thái",
-    "answer": "KIẾN THỢ CHĂM CHỈ",
+    "answer": "KIẾN THỢ",
     "hint": "Côn trùng nhỏ bé mang vác mồi nặng gấp nhiều lần trọng lượng cơ thể"
-  },
-  {
-    "id": "hw-starter-391",
-    "type": "hidden_word",
-    "category": "Động vật & Sinh thái",
-    "answer": "BƯỚM CHÚA DI CƯ",
-    "hint": "Loài bướm cam đen thực hiện hành trình bay hàng nghìn dặm tránh đông"
   },
   {
     "id": "hw-starter-392",
     "type": "hidden_word",
     "category": "Động vật & Sinh thái",
-    "answer": "RẠN SAN HÔ ĐẠI DƯƠNG",
+    "answer": "RẠN SAN HÔ",
     "hint": "Ngôi nhà chung đầy màu sắc của hàng nghìn loài cá và sinh vật biển"
   },
   {
@@ -27204,7 +26313,7 @@
     "id": "hw-starter-394",
     "type": "hidden_word",
     "category": "Động vật & Sinh thái",
-    "answer": "RỪNG NGẬP MẶN VEN BIỂN",
+    "answer": "RỪNG NGẬP MẶN",
     "hint": "Bức tường xanh rễ chằng chịt ngăn xói lở và chắn sóng bão hiệu quả"
   },
   {
@@ -27227,13 +26336,6 @@
     "category": "Động vật & Sinh thái",
     "answer": "ĐÀI NGUYÊN BẮC CỰC",
     "hint": "Vùng đất băng giá quanh năm chỉ có rêu và địa y mọc mùa hè ngắn"
-  },
-  {
-    "id": "hw-starter-398",
-    "type": "hidden_word",
-    "category": "Động vật & Sinh thái",
-    "answer": "CHUỖI THỨC ĂN TỰ NHIÊN",
-    "hint": "Mối quan hệ dinh dưỡng nối liền từ cỏ cây tới động vật ăn thịt"
   },
   {
     "id": "hw-starter-399",
@@ -27281,7 +26383,7 @@
     "id": "hw-starter-405",
     "type": "hidden_word",
     "category": "Động vật & Sinh thái",
-    "answer": "SEN ĐÁ XỨ LẠNH",
+    "answer": "SEN ĐÁ",
     "hint": "Loài cây mọng nước xếp cánh đều đặn như đóa hoa nhỏ bền bỉ"
   },
   {
@@ -27316,7 +26418,7 @@
     "id": "hw-starter-410",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "LỄ VU LAN BÁO HIẾU",
+    "answer": "VU LAN BÁO HIẾU",
     "hint": "Dịp rằm tháng bảy cài bông hồng lên ngực tưởng nhớ công ơn cha mẹ"
   },
   {
@@ -27344,7 +26446,7 @@
     "id": "hw-starter-414",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "PHONG BAO LÌ XÌ ĐỎ",
+    "answer": "PHONG BAO LÌ XÌ",
     "hint": "Món quà mừng tuổi đầu xuân gửi gắm lời chúc hay ăn chóng lớn may mắn"
   },
   {
@@ -27358,14 +26460,14 @@
     "id": "hw-starter-416",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "MÂM NGŨ QUẢ NGÀY TẾT",
+    "answer": "MÂM NGŨ QUẢ",
     "hint": "Đĩa năm loại trái cây tươi thắm dâng lên bàn thờ gia tiên dịp xuân"
   },
   {
     "id": "hw-starter-417",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "CÂY NÊU NGÀY TẾT",
+    "answer": "CÂY NÊU",
     "hint": "Cây tre cao dựng trước sân treo khánh đất lá dứa trừ tà đón phúc"
   },
   {
@@ -27379,7 +26481,7 @@
     "id": "hw-starter-419",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "HỘI LIM BẮC NINH",
+    "answer": "HỘI LIM",
     "hint": "Lễ hội mùa xuân vùng Kinh Bắc ngân vang câu hát giao duyên trên đồi"
   },
   {
@@ -27390,17 +26492,10 @@
     "hint": "Di sản văn hóa phi vật thể tái hiện chiến công chống giặc Ân oai hùng"
   },
   {
-    "id": "hw-starter-421",
-    "type": "hidden_word",
-    "category": "Văn hóa & Lễ hội",
-    "answer": "LỄ HỘI CHÙA HƯƠNG",
-    "hint": "Hành trình trẩy hội xuân dài bậc nhất miền Bắc về miền đất Phật"
-  },
-  {
     "id": "hw-starter-422",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "HỘI ĐUA VOI BUÔN ĐÔN",
+    "answer": "ĐUA VOI BUÔN ĐÔN",
     "hint": "Ngày hội truyền thống sôi động bên dòng Sêrêpốk tháng ba Tây Nguyên"
   },
   {
@@ -27421,7 +26516,7 @@
     "id": "hw-starter-425",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "LỄ CẦU NGƯ MIỀN BIỂN",
+    "answer": "CẦU NGƯ",
     "hint": "Nghi lễ ngư dân ven biển cầu mong mưa thuận gió hòa tôm cá đầy khoang"
   },
   {
@@ -27435,28 +26530,28 @@
     "id": "hw-starter-427",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "LỄ HỘI TỊCH ĐIỀN ĐỌI SƠN",
+    "answer": "TỊCH ĐIỀN ĐỌI SƠN",
     "hint": "Lễ hội vua xuống đồng cày luống đất đầu năm khuyến khích nghề nông"
   },
   {
     "id": "hw-starter-428",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "CHỢ TÌNH KHÂU VAI",
+    "answer": "CHỢ TÌNH",
     "hint": "Phiên chợ độc đáo mỗi năm họp một lần ngày hai bảy tháng ba Hà Giang"
   },
   {
     "id": "hw-starter-429",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "ÁO TỨ THÂN QUAI THAO",
+    "answer": "ÁO TỨ THÂN",
     "hint": "Trang phục truyền thống duyên dáng của các liền chị miền quan họ"
   },
   {
     "id": "hw-starter-430",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "ÁO BÀ BA KHĂN RẰN",
+    "answer": "ÁO BÀ BA",
     "hint": "Hình ảnh mộc mạc thân thương gắn liền với người dân sông nước Nam Bộ"
   },
   {
@@ -27467,17 +26562,10 @@
     "hint": "Chiếc nón xứ Huế thanh mảnh soi lên nắng hiện rõ dòng thơ hình cầu"
   },
   {
-    "id": "hw-starter-432",
-    "type": "hidden_word",
-    "category": "Văn hóa & Lễ hội",
-    "answer": "CỔNG LÀNG CỔ TRUYỀN",
-    "hint": "Nét kiến trúc gạch rêu phong đón bước người con xa quê trở về"
-  },
-  {
     "id": "hw-starter-433",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "ĐÌNH LÀNG VIỆT NAM",
+    "answer": "ĐÌNH LÀNG",
     "hint": "Ngôi nhà chung mái đao cong thờ Thành hoàng và hội họp việc làng"
   },
   {
@@ -27519,7 +26607,7 @@
     "id": "hw-starter-439",
     "type": "hidden_word",
     "category": "Văn hóa & Lễ hội",
-    "answer": "ĐÈN ÔNG SAO NĂM CÁNH",
+    "answer": "ĐÈN ÔNG SAO",
     "hint": "Món đồ chơi giấy bóng kính lung linh gắn liền tuổi thơ đêm rằm"
   },
   {
@@ -27533,7 +26621,7 @@
     "id": "hw-starter-441",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "GIẢI VÔ ĐỊCH BÓNG ĐÁ THẾ GIỚI",
+    "answer": "WORLD CUP",
     "hint": "Ngày hội cầu trường lớn nhất hành tinh tổ chức bốn năm một lần"
   },
   {
@@ -27544,32 +26632,18 @@
     "hint": "Đại hội thể thao mùa hè và mùa đông có biểu tượng năm vòng tròn"
   },
   {
-    "id": "hw-starter-443",
-    "type": "hidden_word",
-    "category": "Thể thao & Trò chơi",
-    "answer": "ĐẠI HỘI THỂ THAO ĐÔNG NAM Á",
-    "hint": "Sự kiện tranh tài thể thao đoàn kết các quốc gia trong khu vực ASEAN"
-  },
-  {
     "id": "hw-starter-444",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "CHẠY BỘ ĐƯỜNG DÀI MARATHON",
+    "answer": "CHẠY MARATHON",
     "hint": "Cuộc đua bền bỉ chinh phục cự ly hơn bốn mươi hai cây số"
   },
   {
     "id": "hw-starter-445",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "CHẠY TIẾP SỨC BỐN NGƯỜI",
+    "answer": "CHẠY TIẾP SỨC",
     "hint": "Nội dung tốc độ đồng đội trao gậy nhịp nhàng trên đường piste"
-  },
-  {
-    "id": "hw-starter-446",
-    "type": "hidden_word",
-    "category": "Thể thao & Trò chơi",
-    "answer": "NHẢY SÀO QUA XÀ",
-    "hint": "Môn điền kinh dùng cây gậy dẻo dài bật tung người vượt mức xà rất cao"
   },
   {
     "id": "hw-starter-447",
@@ -27582,63 +26656,42 @@
     "id": "hw-starter-448",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "BƠI BƯỚM TRÊN ĐƯỜNG ĐUA XANH",
+    "answer": "BƠI BƯỚM",
     "hint": "Kiểu bơi mạnh mẽ hai tay quạt nước đồng thời cùng nhịp uốn thân"
-  },
-  {
-    "id": "hw-starter-449",
-    "type": "hidden_word",
-    "category": "Thể thao & Trò chơi",
-    "answer": "NHẢY CẦU NGHỆ THUẬT",
-    "hint": "Môn thể thao xoay người đẹp mắt từ bục cao tiếp nước không tung bọt"
-  },
-  {
-    "id": "hw-starter-450",
-    "type": "hidden_word",
-    "category": "Thể thao & Trò chơi",
-    "answer": "ĐUA XE ĐẠP ĐƯỜNG TRƯỜNG",
-    "hint": "Cuộc đua tốc độ chiến thuật vượt đèo dốc của các cua rơ bền bỉ"
   },
   {
     "id": "hw-starter-451",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "VÕ CỔ TRUYỀN VIỆT NAM",
+    "answer": "VÕ CỔ TRUYỀN",
     "hint": "Tinh hoa võ học dân tộc rèn luyện sức khỏe và tinh thần thượng võ"
   },
   {
     "id": "hw-starter-452",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "MÔN VÕ VOVINAM",
+    "answer": "VOVINAM",
     "hint": "Việt Võ Đạo nổi bật với võ phục xanh và đòn chân tấn công đẹp mắt"
   },
   {
     "id": "hw-starter-453",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "BẮN SÚNG THỂ THAO",
+    "answer": "BẮN SÚNG",
     "hint": "Môn thi đấu tĩnh tâm nín thở ngắm chuẩn từng phần mười điểm số"
   },
   {
     "id": "hw-starter-454",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "CỬ TẠ ĐỈNH CAO",
+    "answer": "CỬ TẠ",
     "hint": "Môn thi đấu sức mạnh nâng mức tạ nặng qua đầu trong hai nội dung"
-  },
-  {
-    "id": "hw-starter-455",
-    "type": "hidden_word",
-    "category": "Thể thao & Trò chơi",
-    "answer": "ĐÁ CẦU NGHỆ THUẬT",
-    "hint": "Trò chơi và môn thi đấu khéo léo tâng chuyền cầu bằng đôi chân"
   },
   {
     "id": "hw-starter-456",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "BÓNG CHUYỀN BÃI BIỂN",
+    "answer": "BÓNG CHUYỀN",
     "hint": "Môn thể thao sôi động thi đấu đôi chân trần trên mặt cát nắng vàng"
   },
   {
@@ -27652,21 +26705,21 @@
     "id": "hw-starter-458",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "LEO NÚI THỂ THAO",
+    "answer": "LEO NÚI",
     "hint": "Môn vận động chinh phục vách dựng đứng bằng sức bám ngón tay dẻo dai"
   },
   {
     "id": "hw-starter-459",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "TRƯỢT BĂNG NGHỆ THUẬT",
+    "answer": "TRƯỢT BĂNG",
     "hint": "Môn biểu diễn uyển chuyển xoay tròn trên đôi giày gắn lưỡi thép sắc"
   },
   {
     "id": "hw-starter-460",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "KHÚC CÔN CẦU TRÊN BĂNG",
+    "answer": "KHÚC CÔN CẦU",
     "hint": "Môn đồng đội tốc độ cao dùng gậy cong điều khiển đĩa cao su trên băng"
   },
   {
@@ -27694,7 +26747,7 @@
     "id": "hw-starter-464",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "ĐI CÀ KHEO TRE",
+    "answer": "ĐI CÀ KHEO",
     "hint": "Trò chơi khéo giữ thăng bằng bước đi trên đôi gậy tre có bệ đứng cao"
   },
   {
@@ -27715,14 +26768,14 @@
     "id": "hw-starter-467",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "BẮT VỊT DƯỚI AO",
+    "answer": "BẮT VỊT",
     "hint": "Trò vui hội làng lội nước khéo léo vây bắt chú vịt bơi thoăn thoắt"
   },
   {
     "id": "hw-starter-468",
     "type": "hidden_word",
     "category": "Thể thao & Trò chơi",
-    "answer": "CỜ NGƯỜI LỄ HỘI",
+    "answer": "CỜ NGƯỜI",
     "hint": "Bàn cờ tướng khổng lồ ngoài sân đình nơi các võ sinh đóng vai quân cờ"
   },
   {
@@ -27740,17 +26793,10 @@
     "hint": "Trò chơi dân gian xòe lòng bàn tay rút ngón thật nhanh ở câu cuối"
   },
   {
-    "id": "hw-starter-471",
-    "type": "hidden_word",
-    "category": "Đời sống & Nghề nghiệp",
-    "answer": "ĐÈN TÍN HIỆU GIAO THÔNG",
-    "hint": "Hệ thống ba màu xanh vàng đỏ giữ trật tự an toàn nơi ngã tư đường"
-  },
-  {
     "id": "hw-starter-472",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "MŨ BẢO HIỂM ĐẠT CHUẨN",
+    "answer": "MŨ BẢO HIỂM",
     "hint": "Người bạn đồng hành thiết yếu bảo vệ an toàn trên mọi cung đường xe máy"
   },
   {
@@ -27764,7 +26810,7 @@
     "id": "hw-starter-474",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "TÀU ĐIỆN ĐÔ THỊ",
+    "answer": "TÀU ĐIỆN",
     "hint": "Phương tiện giao thông công cộng chạy trên cao hiện đại giảm ùn tắc"
   },
   {
@@ -27778,7 +26824,7 @@
     "id": "hw-starter-476",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "THƯ VIỆN CỘNG ĐỒNG",
+    "answer": "THƯ VIỆN",
     "hint": "Không gian yên tĩnh mở cửa chào đón mọi người tới đọc sách học tập"
   },
   {
@@ -27799,7 +26845,7 @@
     "id": "hw-starter-479",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "KIẾN TRÚC SƯ CÔNG TRÌNH",
+    "answer": "KIẾN TRÚC SƯ",
     "hint": "Người thổi hồn sáng tạo lên bản vẽ những tòa nhà và cây cầu đẹp"
   },
   {
@@ -27813,7 +26859,7 @@
     "id": "hw-starter-481",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "THỢ LẶN ĐẠI DƯƠNG",
+    "answer": "THỢ LẶN",
     "hint": "Người mang bình dưỡng khí khám phá rạn đá hoặc sửa chữa công trình ngầm"
   },
   {
@@ -27834,21 +26880,14 @@
     "id": "hw-starter-484",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "ĐẦU BẾP CHUYÊN NGHIỆP",
+    "answer": "ĐẦU BẾP",
     "hint": "Người nghệ sĩ trong gian bếp chế biến nguyên liệu tươi thành món ngon"
-  },
-  {
-    "id": "hw-starter-485",
-    "type": "hidden_word",
-    "category": "Đời sống & Nghề nghiệp",
-    "answer": "NGHỆ NHÂN THỦ CÔNG",
-    "hint": "Đôi bàn tay tài hoa gìn giữ bí quyết tinh xảo của làng nghề truyền thống"
   },
   {
     "id": "hw-starter-486",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "KIỂM LÂM GIỮ RỪNG",
+    "answer": "KIỂM LÂM",
     "hint": "Lực lượng ngày đêm tuần tra bảo vệ màu xanh đại ngàn và muông thú"
   },
   {
@@ -27869,7 +26908,7 @@
     "id": "hw-starter-489",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "LẬP TRÌNH VIÊN PHẦN MỀM",
+    "answer": "LẬP TRÌNH VIÊN",
     "hint": "Người viết nên hệ thống mã lệnh vận hành ứng dụng và trang mạng"
   },
   {
@@ -27883,15 +26922,8 @@
     "id": "hw-starter-491",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "NGƯỜI ĐƯA THƯ BƯU ĐIỆN",
+    "answer": "BƯU TÁ",
     "hint": "Người nối nhịp cầu bưu phẩm thư từ tới tận từng con hẻm ngôi nhà"
-  },
-  {
-    "id": "hw-starter-492",
-    "type": "hidden_word",
-    "category": "Đời sống & Nghề nghiệp",
-    "answer": "PHÂN LOẠI RÁC TẠI NGUỒN",
-    "hint": "Thói quen xanh tách riêng rác hữu cơ và rác tái chế bảo vệ môi trường"
   },
   {
     "id": "hw-starter-493",
@@ -27918,35 +26950,21 @@
     "id": "hw-starter-496",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "TỦ SÁCH GIA ĐÌNH",
+    "answer": "TỦ SÁCH",
     "hint": "Góc nhỏ nuôi dưỡng văn hóa đọc và bồi đắp tâm hồn cho các thành viên"
-  },
-  {
-    "id": "hw-starter-497",
-    "type": "hidden_word",
-    "category": "Đời sống & Nghề nghiệp",
-    "answer": "BỮA CƠM SUM HỌP",
-    "hint": "Khoảnh khắc ấm cúng cả nhà quây quần trò chuyện sau một ngày bận rộn"
-  },
-  {
-    "id": "hw-starter-498",
-    "type": "hidden_word",
-    "category": "Đời sống & Nghề nghiệp",
-    "answer": "CHUYẾN TÀU MÙA XUÂN",
-    "hint": "Hành trình náo nức chở bao người con xa xứ trở về quê ăn Tết"
   },
   {
     "id": "hw-starter-499",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "BÌNH MINH TRÊN BIỂN",
+    "answer": "BÌNH MINH",
     "hint": "Khung cảnh mặt trời đỏ rực nhô khỏi đường chân trời đón đoàn thuyền về"
   },
   {
     "id": "hw-starter-500",
     "type": "hidden_word",
     "category": "Đời sống & Nghề nghiệp",
-    "answer": "MÁI TRƯỜNG THÂN YÊU",
+    "answer": "MÁI TRƯỜNG",
     "hint": "Nơi lưu giữ kỷ niệm tuổi học trò dưới bóng phượng hồng và lời thầy cô"
   }
 ]

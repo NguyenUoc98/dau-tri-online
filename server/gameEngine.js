@@ -112,6 +112,8 @@ export class GameEngine extends EventEmitter {
     this._giftThanker = new GiftThanker(30_000, 10);
     this._lastLeaderId = null;
     this._prevRanks = new Map();
+    this._boardBefore = new Map();
+    this._boardNow = new Map();
     this._prevTop3 = [];
     this._questionsUntilRandomLine = null;
     this._intermissionMidSpoken = false;
@@ -260,6 +262,8 @@ export class GameEngine extends EventEmitter {
     this._announcedUserIds.clear();
     this._lastLeaderId = null;
     this._prevRanks.clear();
+    this._boardBefore = new Map();
+    this._boardNow = new Map();
     this._prevTop3 = [];
     this._questionsUntilRandomLine = null;
     this.pendingLetterReveals = 0;
@@ -392,6 +396,8 @@ export class GameEngine extends EventEmitter {
     this._announcedUserIds.clear();
     this._lastLeaderId = null;
     this._prevRanks.clear();
+    this._boardBefore = new Map();
+    this._boardNow = new Map();
     this._prevTop3 = [];
     this._questionsUntilRandomLine = null;
     this.lastRevealStats = null;
@@ -870,41 +876,46 @@ export class GameEngine extends EventEmitter {
     this.phaseStartedAt = this._now();
     this.phaseEndsAt = this.phaseStartedAt + settings.leaderboardDurationSec * 1000;
 
+    this._boardBefore = this._boardNow;
+    this._boardNow = new Map(this.getLeaderboard(this.players.size).map((p) => [p.userId, p.rank]));
+
     const allRanked = this.getLeaderboard(Math.max(5, this.players.size));
     const top = allRanked.slice(0, 5);
     if (top.length > 0 && top[0].score > 0) {
       const top3Raw = top.slice(0, 3).filter(p => p.score > 0);
-      const leaderChanged = top[0].userId !== this._lastLeaderId;
-      const top3Changed = top3Raw.some((p, idx) => this._prevTop3[idx]?.userId !== p.userId);
+      const top3Changed = top3Raw.length !== this._prevTop3.length
+        || top3Raw.some((p, idx) => this._prevTop3[idx]?.userId !== p.userId);
       this._lastLeaderId = top[0].userId;
 
       const level = this._ttsLevel();
-      const shouldSpeak = level === 'normal' || (level === 'low' && (leaderChanged || top3Changed || this.questionNumber % 3 === 0));
-      if (shouldSpeak) {
+      if (level !== 'off' && top3Changed) {
         const totalPrev = this._prevRanks.size;
-        const top3 = top3Raw.map((p, idx) => {
-          const newRank = idx + 1;
-          const prevRank = this._prevRanks.get(p.userId) ?? null;
-          const prevSlot = this._prevTop3[idx];
-          const overtakenName = prevSlot && prevSlot.userId !== p.userId ? prevSlot.name : null;
-          const movedUp = prevRank !== null ? prevRank > newRank : (this._prevTop3.length > 0 && Boolean(overtakenName));
-          const jump = prevRank !== null
-            ? Math.max(0, prevRank - newRank)
-            : (totalPrev >= newRank + 2 ? (totalPrev + 1) - newRank : 0);
-          return {
-            name: speakableName(p.nickname),
-            score: p.score,
-            multiplier: this.currentQuestionMultipliers.get(p.userId) || 1,
-            jump,
-            movedUp,
-            overtakenName
-          };
-        });
-        this._emitVoice(
-          buildLeaderboardLine(top3),
-          'high',
-          'leaderboard'
-        );
+        const top3 = top3Raw
+          .map((p, idx) => {
+            const newRank = idx + 1;
+            const prevSlot = this._prevTop3[idx];
+            if (prevSlot?.userId === p.userId) return null;
+            const prevRank = this._prevRanks.get(p.userId) ?? null;
+            const overtakenName = prevSlot && prevSlot.userId !== p.userId ? prevSlot.name : null;
+            const movedUp = prevRank !== null ? prevRank > newRank : (this._prevTop3.length > 0 && Boolean(overtakenName));
+            const jump = prevRank !== null
+              ? Math.max(0, prevRank - newRank)
+              : (totalPrev >= newRank + 2 ? (totalPrev + 1) - newRank : 0);
+            return {
+              rank: newRank,
+              name: speakableName(p.nickname),
+              score: p.score,
+              multiplier: this.currentQuestionMultipliers.get(p.userId) || 1,
+              jump,
+              movedUp,
+              overtakenName
+            };
+          })
+          .filter(Boolean);
+        const line = buildLeaderboardLine(top3);
+        if (line) {
+          this._emitVoice(line, 'high', 'leaderboard');
+        }
       }
 
       this._prevRanks = new Map(
@@ -925,6 +936,8 @@ export class GameEngine extends EventEmitter {
     this.phaseEndsAt = this.phaseStartedAt + settings.podiumDurationSec * 1000;
     this._lastLeaderId = null;
     this._prevRanks.clear();
+    this._boardBefore = new Map();
+    this._boardNow = new Map();
     this._prevTop3 = [];
 
     const topPlayers = this.getLeaderboard(3);
@@ -1128,7 +1141,7 @@ export class GameEngine extends EventEmitter {
     const shieldThreshold = Math.max(mediumThreshold + 1, Number(settings.giftShieldDiamonds) || 50);
     const largeThreshold = Math.max(shieldThreshold + 1, Number(settings.giftLargeDiamonds) || 100);
 
-    // Đồng nhất cho cả 4 game: mỗi phần quà = 1 trợ giúp duy nhất (không +5s, tách riêng Khiên)
+    // Đồng nhất cho cả 3 game: mỗi phần quà = 1 trợ giúp duy nhất (không +5s, tách riêng Khiên)
     let tier = 'small';
     let multiplier = 2;
     let effectText = 'Nhân x2 điểm!';
@@ -1226,6 +1239,13 @@ export class GameEngine extends EventEmitter {
     const sorted = [...this.players.values()]
       .sort((a, b) => b.score - a.score || Number(a.isBot) - Number(b.isBot) || b.streak - a.streak || b.correctCount - a.correctCount);
     const rankOf = new Map(sorted.map((p, i) => [p.userId, i + 1]));
+    // Hạng ở lần hiện BXH liền trước (đúng cái khán giả đã thấy); người mới xếp nối đuôi, lần đầu thì không đổi
+    const shown = this._boardBefore;
+    let newcomer = shown.size;
+    const prevRankOf = new Map(sorted.map((p) => [
+      p.userId,
+      shown.size === 0 ? rankOf.get(p.userId) : (shown.get(p.userId) ?? ++newcomer)
+    ]));
     let picked = sorted.slice(0, limit);
     if (ensureReal) {
       const missing = sorted.slice(limit).filter(p => !p.isBot && p.score > 0);
@@ -1243,6 +1263,7 @@ export class GameEngine extends EventEmitter {
     return picked
       .map((p) => ({
         rank: rankOf.get(p.userId),
+        prevRank: prevRankOf.get(p.userId),
         isBot: Boolean(p.isBot),
         userId: p.userId,
         nickname: p.nickname,

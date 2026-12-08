@@ -11,6 +11,7 @@
   "hiddenRevealIntervalSec": 4,
   "questionDurationSec": 35,
   "revealDurationSec": 5,
+  "streamDelaySec": 3,
   "leaderboardDurationSec": 15,
   "podiumDurationSec": 20,
   "intermissionDurationSec": 30,
@@ -93,19 +94,6 @@
           "Mỗi người chỉ có một lượt chốt đáp án cho mỗi câu thôi nhé, suy nghĩ thật kỹ rồi hãy bình luận!",
           "Cả phòng cùng thả tim đều tay để khóa sẵn một chữ cái đúng vào đúng vị trí nhé!",
           "Trả lời đúng liên tiếp sẽ tích chuỗi thắng, cộng thưởng thêm tới phần trăm điểm cực hấp dẫn đấy!"
-        ]
-      },
-      "vi_to_en": {
-        "intermissionLines": [
-          "Nghỉ giải lao ít giây nhé cả nhà! Trận dịch Việt sang Anh số {match} sắp bắt đầu, điểm đã về không cho tất cả!",
-          "Chuẩn bị bước vào trận đấu từ vựng tiếng Anh số {match} nào! Nhìn nghĩa tiếng Việt và số ô chữ để đoán thật chuẩn nhé!",
-          "Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng luyện phản xạ tiếng Anh mỗi ngày!"
-        ],
-        "randomMatchLines": [
-          "Nhìn từ tiếng Việt cùng số lượng ô chữ trên màn hình và bình luận đúng từ tiếng Anh nhé cả nhà!",
-          "Mỗi người chỉ có một lượt trả lời mỗi câu thôi nhé, đếm kỹ số ký tự và kiểm tra chính tả trước khi gửi nha!",
-          "Cả phòng cùng thả tim đều tay để lật mở một chữ cái gợi ý trên dãy ô chữ tiếng Anh nào!",
-          "Trả lời đúng nhanh và giữ chuỗi thắng liên tiếp để bứt phá lên dẫn đầu bảng xếp hạng nào!"
         ]
       },
       "hidden_word": {

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Crown, Flame, Gift, Heart, MessageCircle, Pause, Shield,
-  Trophy, Users, Volume2
+  Star, Trophy, Users, Volume2
 } from 'lucide-react';
 import { StageFrame, STAGE_W, STAGE_H } from '../components/StageFrame.jsx';
 import { ArenaBackground } from '../components/ArenaBackground.jsx';
@@ -12,20 +12,14 @@ import {
   BLUE, EASE, MUTED, NAVY, buildGiftTiers, getModeTheme, rise
 } from '../components/modes/modeTheme.js';
 import { Avatar, CountUp } from '../components/modes/SharedStageParts.jsx';
+import { LeaderboardRows } from '../components/LeaderboardRows.jsx';
 import { QuizQuestionView, QuizRevealView } from '../components/modes/QuizView.jsx';
 import { ModeLogo } from '../components/modes/ModeLogo.jsx';
 import { ModeLobbyScreen } from '../components/modes/ModeLobby.jsx';
 import { ScrambleStageView } from '../components/modes/ScrambleView.jsx';
-import { TranslateStageView } from '../components/modes/TranslateView.jsx';
 import { HiddenWordStageView } from '../components/modes/HiddenWordView.jsx';
 
 const PHASE_VARIANT = { LOBBY: 'question', INTERMISSION: 'question', SPIN: 'question', ANNOUNCE: 'question', QUESTION: 'question', REVEAL: 'reveal', LEADERBOARD: 'leaderboard', PODIUM: 'podium' };
-const RANK_STYLE = [
-  { bg: '#fff2d6', fg: '#995c00' },
-  { bg: '#eef1f6', fg: '#4b5873' },
-  { bg: '#fbe9dc', fg: '#9a4b14' }
-];
-
 /** Bảng chú giải chi tiết Quà tặng & Trợ giúp theo chế độ đang chơi */
 function GiftGuideCard({ gameMode = 'quiz', likeTarget = 100, medium = 10, shield = 50, large = 100, delay = 0.2 }) {
   const theme = getModeTheme(gameMode);
@@ -725,8 +719,6 @@ export default function PlayStage() {
             const annTheme = getModeTheme(ann.gameType);
             const annCue = ann.gameType === 'word_scramble'
               ? 'Nhìn các chữ cái xáo trộn và gõ từ khóa hoàn chỉnh!'
-              : ann.gameType === 'vi_to_en'
-                ? 'Nhìn nghĩa tiếng Việt + số ô chữ và gõ từ tiếng Anh!'
                 : ann.gameType === 'hidden_word'
                   ? 'Các ô chữ tự mở dần — đoán càng sớm điểm càng cao!'
                   : 'Comment A, B, C, D hoặc 1, 2, 3, 4 ngay khi câu hỏi hiện ra!';
@@ -817,22 +809,6 @@ export default function PlayStage() {
             />
           )}
 
-          {(isQuestion || isReveal) && activeViewMode === 'vi_to_en' && (
-            <TranslateStageView
-              key={`stage-ve-${question?.id}`}
-              isReveal={isReveal}
-              question={question}
-              modeState={gameState?.modeState}
-              stats={stats}
-              sec={sec}
-              timerFrac={timerFrac}
-              isUrgent={isUrgent}
-              isTimeUp={isTimeUp}
-              feed={feed}
-              answerCount={answerCount}
-            />
-          )}
-
           {(isQuestion || isReveal) && activeViewMode === 'hidden_word' && (
             <HiddenWordStageView
               key={`stage-hw-${question?.id}`}
@@ -875,43 +851,7 @@ export default function PlayStage() {
                     {modeTheme.emptyLeaderboardPrompt}
                   </div>
                 ) : (
-                  gameState.leaderboard.map((p, idx) => {
-                    const rank = p.rank || idx + 1;
-                    const hasBots = gameState.leaderboard.some((x) => x.isBot);
-                    const rs = RANK_STYLE[rank - 1];
-                    const first = rank === 1;
-                    const gap = idx > 0 && rank - (gameState.leaderboard[idx - 1].rank || idx) > 1;
-                    return (
-                      <motion.div
-                        key={p.userId}
-                        initial={{ opacity: 0, x: 60 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.5, ease: EASE, delay: 0.15 + idx * 0.05 }}
-                        className={`flex items-center gap-3 px-3.5 ${first ? 'py-2 bg-[#f5f8ff]' : 'py-1.5'} rounded-[16px] ${first ? '' : gap ? 'border-t-2 border-dashed border-[#dfe5ef]' : 'border-t border-[#eef1f6]'} ${hasBots && !p.isBot && !first ? 'bg-[#fffaf0]' : ''}`}
-                      >
-                        <span
-                          className="num w-[42px] h-[42px] rounded-full flex items-center justify-center text-[21px] font-extrabold shrink-0"
-                          style={{ background: rs?.bg || 'transparent', color: rs?.fg || MUTED }}
-                        >
-                          {first ? <Crown className="w-6 h-6 fill-[#f2a91a] text-[#d48806]" /> : rank}
-                        </span>
-                        <Avatar src={p.avatar} name={p.nickname} size={first ? 56 : 46} />
-                        <span className="flex items-center flex-1 min-w-0 gap-2">
-                          <span className={`font-extrabold truncate ${first ? 'text-[28px]' : 'text-[24px]'}`}>{p.nickname}</span>
-                          {p.lastDelta > 0 && <span className="pill pill-green h-7 px-2.5 text-[17px] num shrink-0">+{p.lastDelta.toLocaleString('vi-VN')}</span>}
-                          {p.streak >= 2 && (
-                            <span className="pill pill-amber h-7 px-2.5 text-[17px] shrink-0"><Flame className="w-4 h-4 fill-[#f2a91a]" />{p.streak}</span>
-                          )}
-                          {p.streakShields > 0 && (
-                            <span className="pill pill-blue h-7 px-2 text-[17px] shrink-0"><Shield className="w-4 h-4" /></span>
-                          )}
-                        </span>
-                        <span className={`num font-extrabold shrink-0 ${first ? 'text-[34px]' : 'text-[28px]'}`} style={{ color: first ? BLUE : NAVY }}>
-                          <CountUp value={p.score} from={Math.max(0, p.score - (p.lastDelta || 0))} delay={0.5} duration={1.2} />
-                        </span>
-                      </motion.div>
-                    );
-                  })
+                  <LeaderboardRows players={gameState.leaderboard} />
                 )}
               </motion.div>
 
@@ -1017,17 +957,15 @@ export default function PlayStage() {
             style={{ color: NAVY }}
           >
             <span className="w-[72px] h-[72px] rounded-[20px] bg-[#fff2d6] flex items-center justify-center shrink-0">
-              <Gift className="w-10 h-10 text-[#d48806]" />
+              <Star className="w-10 h-10 text-[#d48806] fill-[#f2a91a]" />
             </span>
             <Avatar src={giftBanner.avatar} name={giftBanner.nickname} size={72} />
             <div className="flex-1 min-w-0 flex flex-col gap-1.5">
               <span className="text-[30px] font-extrabold truncate">
-                {gameState?.tiktokSafeMode
-                  ? `Cảm ơn ${giftBanner.nickname}!`
-                  : `${giftBanner.nickname} tặng ${giftBanner.giftName}!`}
+                {`${giftBanner.nickname} đã đặt ngôi sao hi vọng!`}
               </span>
               <span className="pill pill-amber self-start h-10 px-3.5 text-[22px] max-w-full truncate">
-                {giftBanner.effectText || 'Cảm ơn bạn đã ủng hộ phòng chơi ❤️'}
+                {giftBanner.effectText || 'Ngôi sao hi vọng đã kích hoạt ⭐'}
               </span>
             </div>
           </motion.div>

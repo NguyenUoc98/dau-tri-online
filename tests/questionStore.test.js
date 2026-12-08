@@ -6,7 +6,7 @@ import path from 'node:path';
 import { QuestionStore, validateQuestion, parseCsvQuestions } from '../server/questionStore.js';
 import { getStarterQuestions } from '../server/starterQuestions.js';
 import { SettingsStore } from '../server/settingsStore.js';
-import { normalizeVietnamese, normalizeEnglish } from '../server/gameModes.js';
+import { normalizeVietnamese } from '../server/gameModes.js';
 
 function createTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'tiktok-kahoot-test-'));
@@ -168,13 +168,13 @@ test('built-in data/questions.json contains at least 100 valid Vietnamese questi
   const store = new QuestionStore(defaultPath);
   const all = store.getAll();
   assert.ok(all.length >= 100, `Expected >= 100 questions, got ${all.length}`);
-  const seenByMode = { word_scramble: new Set(), vi_to_en: new Set(), hidden_word: new Set() };
+  const seenByMode = { word_scramble: new Set(), hidden_word: new Set() };
   for (const q of all) {
     const check = validateQuestion(q);
     assert.equal(check.ok, true, `Invalid question ${q.id}: ${check.error}`);
     const t = check.value.type;
     if (t !== 'quiz') {
-      const norm = t === 'vi_to_en' ? normalizeEnglish(check.value.answer) : normalizeVietnamese(check.value.answer);
+      const norm = normalizeVietnamese(check.value.answer);
       assert.equal(seenByMode[t].has(norm), false, `Duplicate ${t} answer in data/questions.json: ${check.value.answer} (${q.id})`);
       seenByMode[t].add(norm);
     }
@@ -184,7 +184,7 @@ test('built-in data/questions.json contains at least 100 valid Vietnamese questi
   }
 });
 
-test('validateQuestion supports word_scramble, vi_to_en, hidden_word and defaults missing type to quiz', () => {
+test('validateQuestion supports word_scramble, hidden_word and defaults missing type to quiz', () => {
   const quiz = validateQuestion({
     category: 'Chung',
     question: '1 + 1 = ?',
@@ -207,27 +207,7 @@ test('validateQuestion supports word_scramble, vi_to_en, hidden_word and default
   assert.equal(validateQuestion({ type: 'word_scramble', answer: '   ' }).ok, false);
   assert.equal(validateQuestion({ type: 'word_scramble', answer: 'A' }).ok, false);
 
-  const ve = validateQuestion({
-    type: 'vi_to_en',
-    category: 'Giao tiếp',
-    promptVi: 'Kiên nhẫn',
-    partOfSpeech: 'adj',
-    answer: 'patient'
-  });
-  assert.equal(ve.ok, true);
-  assert.equal(ve.value.answer, 'patient');
-
-  // Legacy acceptedAnswers fallback normalizes to first answer
-  const veLegacy = validateQuestion({
-    type: 'vi_to_en',
-    category: 'Giao tiếp',
-    promptVi: 'Kiên nhẫn',
-    acceptedAnswers: ['patient', 'patience']
-  });
-  assert.equal(veLegacy.ok, true);
-  assert.equal(veLegacy.value.answer, 'patient');
-  assert.equal(validateQuestion({ type: 'vi_to_en', promptVi: 'Xin chào', answer: '' }).ok, false);
-  assert.equal(validateQuestion({ type: 'vi_to_en', promptVi: '', answer: 'hello' }).ok, false);
+  assert.equal(validateQuestion({ type: 'vi_to_en', answer: 'patient' }).ok, false);
 
   const hw = validateQuestion({
     type: 'hidden_word',
@@ -244,8 +224,7 @@ test('QuestionStore filters categories and nextQuestion strictly by gameMode wit
   const file = path.join(dir, 'questions.json');
   const initial = [
     { id: 'q-1', category: 'QuizCat', question: 'Q1?', options: ['1', '2', '3', '4'], correctIndex: 0 },
-    { id: 'ws-1', type: 'word_scramble', category: 'Animal', answer: 'HẢI CẨU', hint: 'Biển' },
-    { id: 've-1', type: 'vi_to_en', category: 'Vocab', promptVi: 'Kiên nhẫn', acceptedAnswers: ['patient', 'patience'] }
+    { id: 'ws-1', type: 'word_scramble', category: 'Animal', answer: 'HẢI CẨU', hint: 'Biển' }
   ];
   fs.writeFileSync(file, JSON.stringify(initial, null, 2));
 
@@ -262,7 +241,7 @@ test('QuestionStore filters categories and nextQuestion strictly by gameMode wit
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('parseCsvQuestions parses word_scramble, vi_to_en, hidden_word, and quiz rows', () => {
+test('parseCsvQuestions parses word_scramble, hidden_word, and quiz rows', () => {
   const csv = [
     'type,category,answer,hint',
     'word_scramble,Động vật,HẢI CẨU,Sống ở biển lạnh',
@@ -274,21 +253,12 @@ test('parseCsvQuestions parses word_scramble, vi_to_en, hidden_word, and quiz ro
   assert.equal(res1.valid[0].answer, 'HẢI CẨU');
   assert.equal(res1.valid[1].type, 'hidden_word');
 
-  const csvTranslate = [
-    'type,category,promptVi,partOfSpeech,answer',
-    'vi_to_en,Giao tiếp,Kiên nhẫn,adj,patient',
-    'vi_to_en,Giao tiếp,Thiếu đáp án,n,'
-  ].join('\n');
-  const res2 = parseCsvQuestions(csvTranslate);
-  assert.equal(res2.valid.length, 1);
-  assert.equal(res2.errors.length, 1);
-  assert.equal(res2.valid[0].answer, 'patient');
 });
 
-test('getStarterQuestions returns valid non-empty starter packs for all 3 new modes (500+ unique for word_scramble and hidden_word)', () => {
-  for (const mode of ['word_scramble', 'vi_to_en', 'hidden_word']) {
+test('getStarterQuestions returns valid non-empty starter packs for both word modes (500+ unique for word_scramble and hidden_word)', () => {
+  for (const mode of ['word_scramble', 'hidden_word']) {
     const items = getStarterQuestions(mode);
-    const minCount = mode === 'vi_to_en' ? 100 : 500;
+    const minCount = 500;
     assert.ok(items.length >= minCount, `Expected >= ${minCount} starter questions for ${mode}, got ${items.length}`);
     const seenAnswers = new Set();
     for (const item of items) {
@@ -305,7 +275,6 @@ test('getStarterQuestions returns valid non-empty starter packs for all 3 new mo
 test('validateQuestion rejects punctuation/emoji-only word answers and parseCsvQuestions handles omitted optional columns & reordered headers', () => {
   assert.equal(validateQuestion({ type: 'word_scramble', answer: '!!??' }).ok, false);
   assert.equal(validateQuestion({ type: 'hidden_word', answer: '🔥🔥🔥' }).ok, false);
-  assert.equal(validateQuestion({ type: 'vi_to_en', promptVi: 'Test', acceptedAnswers: ['...'] }).ok, false);
 
   // Header omits hint column, has extra column, and reorders category/answer
   const wsCsv = [
@@ -318,14 +287,4 @@ test('validateQuestion rejects punctuation/emoji-only word answers and parseCsvQ
   assert.equal(wsRes.valid[0].category, 'Động vật');
   assert.equal(wsRes.valid[0].hint, '');
 
-  // vi_to_en header without type column and without partOfSpeech column
-  const veCsv = [
-    'category,promptVi,answer',
-    'Giao tiếp,Cảm ơn,thank you'
-  ].join('\n');
-  const veRes = parseCsvQuestions(veCsv);
-  assert.equal(veRes.valid.length, 1);
-  assert.equal(veRes.valid[0].type, 'vi_to_en');
-  assert.equal(veRes.valid[0].partOfSpeech, '');
-  assert.equal(veRes.valid[0].answer, 'thank you');
 });

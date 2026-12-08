@@ -790,10 +790,59 @@ test('LEADERBOARD voice commentary calls out rank overtakes, jumps, and score mu
     const lbVoices = voices.filter(v => v.category === 'leaderboard');
     assert.equal(lbVoices.length, 2);
     const secondText = lbVoices[1].text;
-    assert.ok(secondText.includes('Minh'), `expected Minh in: ${secondText}`);
+    assert.equal(secondText.includes('Minh'), false, `Minh stayed #2 and should be skipped: ${secondText}`);
     assert.ok(secondText.includes('Long'), `expected Long in: ${secondText}`);
     assert.ok(secondText.includes('Phong'), `expected Phong in: ${secondText}`);
     assert.ok(/nhân (đôi|ba|năm|\d+) điểm/i.test(secondText), `expected multiplier mention in: ${secondText}`);
+  } finally {
+    cleanup();
+  }
+});
+
+test('LEADERBOARD voice commentary skips unchanged Top 3 and unchanged slots (e.g. Top 1 stays Top 1)', () => {
+  const { engine, advance, cleanup } = createFixture({
+    questionsPerMatch: 4,
+    questionDurationSec: 10,
+    revealDurationSec: 2,
+    leaderboardDurationSec: 4,
+    botsEnabled: false,
+    ttsLevel: 'normal'
+  });
+  const voices = [];
+  engine.on('voice_announce', (v) => voices.push(v));
+  try {
+    engine.start();
+    // Q1: An #1, Bình #2, Châu #3
+    const c1 = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    engine.handleComment({ userId: 'u_an', nickname: 'An', comment: c1 });
+    advance(1_000);
+    engine.handleComment({ userId: 'u_binh', nickname: 'Bình', comment: c1 });
+    advance(1_000);
+    engine.handleComment({ userId: 'u_chau', nickname: 'Châu', comment: c1 });
+    advance(8_000); // REVEAL Q1
+    advance(2_000); // LEADERBOARD Q1
+    assert.equal(voices.filter(v => v.category === 'leaderboard').length, 1);
+
+    // Q2: Nobody answers -> Top 3 completely unchanged -> should NOT emit leaderboard voice
+    advance(4_000); // Q2
+    advance(10_000); // REVEAL Q2
+    advance(2_000); // LEADERBOARD Q2
+    assert.equal(voices.filter(v => v.category === 'leaderboard').length, 1);
+
+    // Q3: An keeps #1, Dung overtakes #2 -> should speak ONLY about the changed slots, NOT An
+    advance(4_000); // Q3
+    const c3 = ['A', 'B', 'C', 'D'][engine.currentQuestion.correctIndex];
+    engine.handleComment({ userId: 'u_an', nickname: 'An', comment: c3 });
+    advance(500);
+    engine.handleComment({ userId: 'u_dung', nickname: 'Dung', comment: c3 });
+    advance(500);
+    engine.handleComment({ userId: 'u_dung', nickname: 'Dung', comment: c3 });
+    advance(9_000); // REVEAL Q3
+    advance(2_000); // LEADERBOARD Q3
+    const lbVoices = voices.filter(v => v.category === 'leaderboard');
+    assert.equal(lbVoices.length, 2);
+    assert.equal(lbVoices[1].text.includes('An'), false, `An kept #1 and should not be read: ${lbVoices[1].text}`);
+    assert.ok(lbVoices[1].text.includes('Dung'), `Dung entered Top 3 and should be read: ${lbVoices[1].text}`);
   } finally {
     cleanup();
   }
@@ -877,7 +926,7 @@ test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and a
     // u2 answers correctly
     assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: correctAnswer }), true);
 
-    advance(20_000); // REVEAL
+    advance(engine.questionTotalMs); // REVEAL
     assert.equal(engine.phase, 'REVEAL');
     assert.equal(engine.players.get('u1').score, 0);
     assert.equal(engine.players.get('u2').score, 3000);
@@ -891,48 +940,6 @@ test('word_scramble enforces 1 attempt per round, ignores emoji-only chat, and a
     advance(6_000); // QUESTION 2 -> u4 has x2 multiplier
     assert.equal(engine.phase, 'QUESTION');
     assert.equal(engine.getActiveMultiplier('u4'), 2);
-  } finally {
-    engine.stop();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('vi_to_en shows fixed-answer character tiles upfront, unlocks letters via helpers, and matches only the fixed answer', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-ve-'));
-  const qFile = path.join(dir, 'questions.json');
-  const sFile = path.join(dir, 'settings.json');
-  fs.writeFileSync(qFile, JSON.stringify([
-    { id: 've-1', type: 'vi_to_en', category: 'Tính cách', promptVi: 'Kiên nhẫn', partOfSpeech: 'adj', answer: 'patient' }
-  ]));
-  const questionStore = new QuestionStore(qFile);
-  const settingsStore = new SettingsStore(sFile);
-  settingsStore.update({ gameMode: 'vi_to_en', lobbyEnabled: false, questionDurationSec: 20 });
-  let now = 1_000_000;
-  const engine = new GameEngine(questionStore, settingsStore, { nowFn: () => now, autoTick: false });
-
-  try {
-    engine.start();
-    const pub = engine.getPublicState();
-    assert.equal(pub.question.letterCount, 7);
-    assert.equal('answer' in pub.question, false);
-    assert.equal(pub.modeState.tiles.length, 7);
-    assert.equal(pub.modeState.tiles.every(t => !t.revealed && t.char === null), true);
-
-    // +10 likes unlocks 1 character tile immediately; Small gift gives x2 multiplier
-    engine.handleLike({ userId: 'u1', nickname: 'An', likeCount: 10 });
-    assert.equal(engine.modeState.revealedCount, 1);
-    engine.handleGift({ userId: 'u2', nickname: 'Bình', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
-    assert.equal(engine.getActiveMultiplier('u2'), 2);
-
-    // Different word / synonym ("patience") is wrong and locks u1 out; exact fixed answer ("PATIENT") scores with x2!
-    assert.equal(engine.handleComment({ userId: 'u1', nickname: 'An', comment: 'patience' }), true);
-    assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: 'PATIENT!' }), true);
-    now += 20_000;
-    engine.tick();
-    assert.equal(engine.phase, 'REVEAL');
-    assert.equal(engine.players.get('u1').score, 0);
-    assert.equal(engine.players.get('u2').score, 2000);
-    assert.equal(engine.getPublicState().question.answer, 'patient');
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1022,7 +1029,7 @@ test('enterLobby clears modeState & pendingLetterReveals while resetMatch preser
     assert.equal(progressEvents[0].questionId, qId);
 
     // Move to REVEAL, queue a gift (x2), then resetMatch -> SPIN clears question/modeState
-    now += 20_000;
+    now += engine.questionTotalMs;
     engine.tick();
     assert.equal(engine.phase, 'REVEAL');
     engine.handleGift({ userId: 'u1', nickname: 'An', giftName: 'Hoa', diamondCount: 1, repeatCount: 1 });
@@ -1111,8 +1118,8 @@ test('GameEngine dynamically adjusts QUESTION totalMs between short words and lo
     recordRound();
     recordRound();
 
-    assert.ok(durationsById['hw-short'] <= 21_000, `Expected short word <= 21s, got ${durationsById['hw-short']}ms`);
-    assert.ok(durationsById['hw-long'] >= 45_000, `Expected long proverb >= 45s, got ${durationsById['hw-long']}ms`);
+    assert.equal(durationsById['hw-short'], 30_000);
+    assert.equal(durationsById['hw-long'], 60_000);
     assert.equal(intervalsById['hw-short'], 10);
     assert.equal(intervalsById['hw-long'], 10);
   } finally {
@@ -1121,14 +1128,13 @@ test('GameEngine dynamically adjusts QUESTION totalMs between short words and lo
   }
 });
 
-test('mixed 4-in-1 mode announces each upcoming game type before QUESTION and draws across all 4 types in one match', () => {
+test('mixed 3-in-1 mode announces each upcoming game type before QUESTION and draws across all 3 types in one match', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-mixed-'));
   const qFile = path.join(dir, 'questions.json');
   const sFile = path.join(dir, 'settings.json');
   fs.writeFileSync(qFile, JSON.stringify([
     { id: 'q-1', type: 'quiz', category: 'Chung', question: '1+1?', options: ['1', '2', '3', '4'], correctIndex: 1 },
     { id: 'ws-1', type: 'word_scramble', category: 'Động vật', answer: 'CÁ HEO', hint: 'Biển' },
-    { id: 've-1', type: 'vi_to_en', category: 'Cảm xúc', promptVi: 'Hạnh phúc', partOfSpeech: 'adj', answer: 'happy' },
     { id: 'hw-1', type: 'hidden_word', category: 'Ẩm thực', answer: 'PHỞ BÒ', hint: 'Món nước' }
   ]));
   const questionStore = new QuestionStore(qFile);
@@ -1141,7 +1147,7 @@ test('mixed 4-in-1 mode announces each upcoming game type before QUESTION and dr
     questionDurationSec: 20,
     revealDurationSec: 2,
     leaderboardDurationSec: 2,
-    questionsPerMatch: 4,
+    questionsPerMatch: 3,
     likeTarget: 50,
     wordLikeStep: 10
   });
@@ -1152,7 +1158,7 @@ test('mixed 4-in-1 mode announces each upcoming game type before QUESTION and dr
     engine.start();
     const seenTypes = new Set();
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       assert.equal(engine.phase, 'ANNOUNCE');
       const annState = engine.getPublicState();
       assert.ok(annState.announce && annState.announce.gameType);
@@ -1187,9 +1193,9 @@ test('mixed 4-in-1 mode announces each upcoming game type before QUESTION and dr
       }
     }
 
-    assert.equal(seenTypes.size, 4, `Expected all 4 question types in 1 mixed match, got ${[...seenTypes]}`);
+    assert.equal(seenTypes.size, 3, `Expected all 3 question types in 1 mixed match, got ${[...seenTypes]}`);
     assert.equal(engine.phase, 'PODIUM');
-    assert.ok(engine.players.get('u1').score >= 4000);
+    assert.ok(engine.players.get('u1').score >= 3000);
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1203,7 +1209,6 @@ test('mixed mode respects subset enabledGameModes and exposes it in getPublicSta
   fs.writeFileSync(qFile, JSON.stringify([
     { id: 'q-1', type: 'quiz', category: 'Chung', question: '1+1?', options: ['1', '2', '3', '4'], correctIndex: 1 },
     { id: 'ws-1', type: 'word_scramble', category: 'Động vật', answer: 'CÁ HEO', hint: 'Biển' },
-    { id: 've-1', type: 'vi_to_en', category: 'Cảm xúc', promptVi: 'Hạnh phúc', partOfSpeech: 'adj', answer: 'happy' },
     { id: 'hw-1', type: 'hidden_word', category: 'Ẩm thực', answer: 'PHỞ BÒ', hint: 'Món nước' }
   ]));
   const questionStore = new QuestionStore(qFile);
@@ -1316,6 +1321,32 @@ test('streamDelaySec accepts late answers during REVEAL grace window, preserves 
     now += 3_000;
     assert.equal(engine.phase, 'REVEAL');
     assert.equal(engine.handleComment({ userId: 'u2', nickname: 'Bình', comment: 'B' }), false);
+  } finally {
+    engine.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('getLeaderboard reports prevRank as the ranking shown on the previous leaderboard', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kahoot-prevrank-'));
+  const engine = new GameEngine(new QuestionStore(path.join(dir, 'q.json')), new SettingsStore(path.join(dir, 's.json')), { autoTick: false });
+  const add = (userId, score, streak = 0) => engine.players.set(userId, { userId, nickname: userId, score, lastDelta: 0, streak, correctCount: 0, isBot: false });
+  const board = () => engine.getLeaderboard().map((p) => [p.userId, p.prevRank, p.rank]);
+  try {
+    add('a', 900);
+    add('b', 900);
+    add('c', 700);
+    engine._enterLeaderboard(); // lần đầu: không diễn đổi chỗ
+    assert.deepEqual(board(), [['a', 1, 1], ['b', 2, 2], ['c', 3, 3]]);
+
+    add('b', 900, 5); // đổi chuỗi thắng không được làm sai thứ tự "cũ"
+    add('c', 1500);
+    add('d', 100); // người mới xếp nối đuôi
+    engine._enterLeaderboard();
+    assert.deepEqual(board(), [['c', 3, 1], ['b', 2, 2], ['a', 1, 3], ['d', 4, 4]]);
+
+    engine.resetMatch();
+    assert.equal(engine.getLeaderboard().every((p) => p.prevRank === p.rank), true);
   } finally {
     engine.stop();
     fs.rmSync(dir, { recursive: true, force: true });

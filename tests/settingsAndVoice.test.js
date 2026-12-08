@@ -63,7 +63,7 @@ test('SettingsStore validates gameMode, hiddenRevealIntervalSec, and partial mod
   assert.equal(store.update({ wordLikeStep: 0 }).wordLikeStep, 1);
   assert.equal(store.update({ audio: { ttsEngine: 'hybrid' } }).audio.ttsEngine, 'hybrid');
   assert.equal(store.update({ audio: { ttsEngine: 'local' } }).audio.ttsEngine, 'local');
-  assert.equal(store.update({ audio: { ttsEngine: 'browser' } }).audio.ttsEngine, 'browser');
+  assert.equal(store.update({ audio: { ttsEngine: 'browser' } }).audio.ttsEngine, 'edge');
   assert.equal(store.update({ audio: { ttsEngine: 'unknown' } }).audio.ttsEngine, 'edge');
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -72,10 +72,6 @@ test('buildWordRevealLine and buildLetterRevealLine format natural Vietnamese TT
   const rev = buildWordRevealLine('word_scramble', 'HẢI CẨU');
   assert.ok(rev.includes('HẢI CẨU'));
   assert.equal(/phương án/i.test(rev), false);
-
-  const revTranslate = buildWordRevealLine('vi_to_en', 'patient');
-  assert.ok(revTranslate.includes('patient'));
-  assert.equal(/phương án/i.test(revTranslate), false);
 
   const hint = buildLetterRevealLine('hidden_word');
   assert.ok(hint.length > 5);
@@ -111,23 +107,20 @@ test('TtsService supports edge-only (0 local RAM), hybrid parallel CIT + Edge lo
   assert.ok(b1.toString().startsWith('MP3_EDGE_'));
   assert.ok(b2.toString().startsWith('MP3_EDGE_'));
 
-  // 2. Hybrid mode: medium-priority line goes straight to Edge; high-priority uses CIT when idle,
-  //    and concurrent high-priority line runs in parallel on Edge while CIT is busy!
-  const bMed = await tts.synthesize('Câu thường', 'Mỹ Duyên', { engine: 'hybrid', priority: 'medium' });
+  // 2. Hybrid (dẫn đôi): giọng nam đi Edge, giọng nữ đi CIT với mọi mức ưu tiên và xếp hàng khi CIT bận
+  const bMale = await tts.synthesize('Câu của MC nam', 'vi-VN-NamMinhNeural', { engine: 'hybrid', priority: 'high' });
+  assert.ok(bMale.toString().startsWith('MP3_EDGE_vi-VN-NamMinhNeural'));
   assert.equal(citCalls.length, 0);
-  assert.ok(bMed.toString().startsWith('MP3_EDGE_'));
 
   let resolveHold;
   releaseCit = new Promise((r) => { resolveHold = r; });
-  const pHigh1 = tts.synthesize('Vinh danh Top 1', 'Mỹ Duyên', { engine: 'hybrid', priority: 'high' });
-  await new Promise((r) => setTimeout(r, 10)); // Let pHigh1 enter CIT busy state
-  const bHighParallel = await tts.synthesize('Cảm ơn quà khi CIT đang bận', 'Hải Đăng', { engine: 'hybrid', priority: 'high' });
-  assert.ok(bHighParallel.toString().includes('MP3_EDGE_vi-VN-NamMinhNeural'));
-
+  const pFemale1 = tts.synthesize('Câu nữ 1', 'Mỹ Duyên', { engine: 'hybrid', priority: 'medium' });
+  const pFemale2 = tts.synthesize('Câu nữ 2', 'Mỹ Duyên', { engine: 'hybrid', priority: 'medium' });
   resolveHold();
-  const bHigh1 = await pHigh1;
-  assert.ok(bHigh1.toString().startsWith('RIFF_CIT_Mỹ Duyên'));
-  assert.equal(citCalls.length, 1);
+  for (const buf of await Promise.all([pFemale1, pFemale2])) {
+    assert.ok(buf.toString().startsWith('RIFF_CIT_Mỹ Duyên'));
+  }
+  assert.equal(citCalls.length, 2);
   releaseCit = null;
 
   // 3. When CIT is closed/offline, local/hybrid falls back to Edge and trips circuit-breaker
@@ -138,7 +131,69 @@ test('TtsService supports edge-only (0 local RAM), hybrid parallel CIT + Edge lo
   assert.ok(bFallback1.toString().startsWith('MP3_EDGE_'));
   assert.ok(bFallback2.toString().startsWith('MP3_EDGE_'));
   assert.equal(citCalls.length, citCountAfterFail, 'Circuit breaker should skip dead CIT during cooldown');
+});
 
-  // 4. Browser mode returns null on server
-  assert.equal(await tts.synthesize('Browser speech', 'Mỹ Duyên', { engine: 'browser' }), null);
+test('when Edge fails and CIT is off, synthesize returns null (no Google Translate fallback) and recovers when Edge is back', async () => {
+  const tts = new TtsService({
+    citSynthesizeFn: async () => null
+  });
+  let edgeOk = false;
+  tts._edgeSynthesizeWithRetry = async () => (edgeOk ? Buffer.from('MP3_EDGE') : null);
+
+  for (const voice of ['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural']) {
+    const buf = await tts.synthesize('Edge đang lỗi', voice, { engine: 'edge' });
+    assert.equal(buf, null, voice);
+  }
+
+  edgeOk = true;
+  const recovered = await tts.synthesize('Edge đang lỗi', 'vi-VN-NamMinhNeural', { engine: 'edge' });
+  assert.equal(recovered.toString(), 'MP3_EDGE');
+});
+
+test('slow Edge gets a parallel second request and the first audio wins', async () => {
+  const tts = new TtsService({ edgeHedgeMs: 20 });
+  let calls = 0;
+  let releaseSlow;
+  tts._edgeSynthesize = () => {
+    calls++;
+    return calls === 1
+      ? new Promise((r) => { releaseSlow = r; })
+      : Promise.resolve(Buffer.from('MP3_SECOND'));
+  };
+  const buf = await tts.synthesize('Edge bị treo', 'vi-VN-NamMinhNeural', { engine: 'edge' });
+  assert.equal(buf.toString(), 'MP3_SECOND');
+  assert.equal(calls, 2);
+  releaseSlow(null);
+});
+
+test('in hybrid mode, Edge failure on male voice stays silent (null) and CIT off routes all voices to Edge', async () => {
+  const citVoices = [];
+  const edgeVoices = [];
+  let citOnline = true;
+  const tts = new TtsService({
+    citSynthesizeFn: async (_text, voice) => {
+      if (!citOnline) return null;
+      citVoices.push(voice);
+      return Buffer.from(`RIFF_CIT_${voice}`);
+    }
+  });
+  let edgeOk = false;
+  tts._edgeSynthesizeWithRetry = async (_text, voice) => {
+    edgeVoices.push(voice);
+    return edgeOk ? Buffer.from(`MP3_EDGE_${voice}`) : null;
+  };
+
+  // Hybrid male fails Edge -> silent (null), never calls CIT Hải Đăng
+  const silentMale = await tts.synthesize('Edge lỗi hybrid nam', 'vi-VN-NamMinhNeural', { engine: 'hybrid' });
+  assert.equal(silentMale, null);
+  assert.deepEqual(citVoices, []);
+
+  // CIT turns off -> hybrid female routes to Edge HoaiMyNeural
+  citOnline = false;
+  edgeOk = true;
+  const femaleFallback = await tts.synthesize('CIT tắt câu nữ', 'Mỹ Duyên', { engine: 'hybrid' });
+  assert.equal(femaleFallback.toString(), 'MP3_EDGE_vi-VN-HoaiMyNeural');
+  const maleEdge = await tts.synthesize('CIT tắt câu nam', 'vi-VN-NamMinhNeural', { engine: 'hybrid' });
+  assert.equal(maleEdge.toString(), 'MP3_EDGE_vi-VN-NamMinhNeural');
+  assert.deepEqual(citVoices, []);
 });

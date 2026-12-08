@@ -19,8 +19,8 @@ const ARENA_PALETTES = {
   },
   word_scramble: {
     clearBg: 0xf1eef9,
-    ground: 0xeeeaf8,
-    road: 0xe3ddf0,
+    ground: 0xece9f8,
+    road: 0xdfdaf0,
     plaza: 0xf6f4fc,
     stageTrim: 0x6d28d9,
     stagePanels: [0x7c3aed, 0x8b5cf6, 0x6366f1, 0xa78bfa],
@@ -29,22 +29,10 @@ const ARENA_PALETTES = {
     cssBg: '#f1eef9',
     cssFade: 'rgba(241,238,249,.35)'
   },
-  vi_to_en: {
-    clearBg: 0xeaf7f5,
-    ground: 0xe3f4f1,
-    road: 0xcfe8e3,
-    plaza: 0xf4fbf9,
-    stageTrim: 0x115e59,
-    stagePanels: [0xf97316, 0x0d9488, 0x10b981, 0x0284c7],
-    accentMats: [0x115e59, 0x0d9488, 0x10b981, 0xf97316, 0xd5dce8],
-    cars: [0x0d9488, 0x10b981, 0xf97316, 0x0284c7, 0xffffff, 0x14b8a6],
-    cssBg: '#eaf7f5',
-    cssFade: 'rgba(234,247,245,.3)'
-  },
   hidden_word: {
     clearBg: 0xfbf3ea,
-    ground: 0xf7ecdf,
-    road: 0xead8c3,
+    ground: 0xf8efe0,
+    road: 0xf0e1cb,
     plaza: 0xfef9f2,
     stageTrim: 0x9a3412,
     stagePanels: [0x1e293b, 0xea580c, 0xf59e0b, 0x1e293b],
@@ -147,23 +135,7 @@ export function ArenaBackground({ variant = 'question', gameMode = 'quiz', heat 
 
     const world = buildWorld(gameMode, { scene, mat, box, track, rand, pal, hemi, sun });
 
-    // Khối điêu khắc 3D trên mái sân khấu theo từng chế độ game
-    const makeRoundedRectShape = (w, h, r) => {
-      const sh = new THREE.Shape();
-      const hw = w / 2;
-      const hh = h / 2;
-      sh.moveTo(-hw + r, -hh);
-      sh.lineTo(hw - r, -hh);
-      sh.quadraticCurveTo(hw, -hh, hw, -hh + r);
-      sh.lineTo(hw, hh - r);
-      sh.quadraticCurveTo(hw, hh, hw - r, hh);
-      sh.lineTo(-hw + r, hh);
-      sh.quadraticCurveTo(-hw, hh, -hw, hh - r);
-      sh.lineTo(-hw, -hh + r);
-      sh.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
-      return sh;
-    };
-
+    // 4 khối hình đáp án lơ lửng trên mái, chỉ dành cho Trắc nghiệm
     const answerShape = (i) => {
       const sh = new THREE.Shape();
       if (i === 0) {
@@ -182,53 +154,10 @@ export function ArenaBackground({ variant = 'question', gameMode = 'quiz', heat 
       return track(g);
     };
 
-    const buildRoofSculpture = (i, color) => {
-      if (gameMode === 'word_scramble') {
-        const g = new THREE.ExtrudeGeometry(makeRoundedRectShape(1.18, 1.18, 0.22), {
-          depth: 0.38, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 3
-        });
-        g.center();
-        const m = new THREE.Mesh(track(g), mat(color, { roughness: 0.42 }));
-        m.castShadow = true;
-        return m;
-      }
-      if (gameMode === 'vi_to_en') {
-        if (i === 1 || i === 2) {
-          const ringGeo = track(new THREE.TorusGeometry(0.52, 0.15, 16, 36));
-          const m = new THREE.Mesh(ringGeo, mat(color, { roughness: 0.35 }));
-          m.castShadow = true;
-          return m;
-        }
-        const g = new THREE.ExtrudeGeometry(makeRoundedRectShape(1.36, 1.05, 0.26), {
-          depth: 0.34, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.05, bevelSegments: 3
-        });
-        g.center();
-        const m = new THREE.Mesh(track(g), mat(color, { roughness: 0.45 }));
-        m.castShadow = true;
-        return m;
-      }
-      if (gameMode === 'hidden_word') {
-        const group = new THREE.Group();
-        const slabGeo = track(new THREE.ExtrudeGeometry(makeRoundedRectShape(1.06, 1.38, 0.2), {
-          depth: 0.26, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 3
-        }));
-        slabGeo.center();
-        const front = new THREE.Mesh(slabGeo, mat(color, { roughness: 0.45 }));
-        front.castShadow = true;
-        const badgeGeo = track(new THREE.BoxGeometry(0.42, 0.42, 0.08));
-        const badge = new THREE.Mesh(badgeGeo, mat(0xfef08a, { roughness: 0.3 }));
-        badge.position.set(0, 0, 0.2);
-        group.add(front, badge);
-        return group;
-      }
-      const m = new THREE.Mesh(answerShape(i), mat(color, { roughness: 0.5 }));
-      m.castShadow = true;
-      return m;
-    };
-
     const CUBE_Y = 4.7;
-    const cubes = pal.stagePanels.map((c, i) => {
-      const m = buildRoofSculpture(i, c);
+    const cubes = (gameMode === 'quiz' || !ARENA_PALETTES[gameMode] ? pal.stagePanels : []).map((c, i) => {
+      const m = new THREE.Mesh(answerShape(i), mat(c, { roughness: 0.5 }));
+      m.castShadow = true;
       m.position.set(-3.3 + i * 2.2, CUBE_Y, 0);
       m.userData = { baseX: -3.3 + i * 2.2, phase: i * 0.8, scale: 1 };
       scene.add(m);
@@ -315,20 +244,9 @@ export function ArenaBackground({ variant = 'question', gameMode = 'quiz', heat 
         m.scale.setScalar(u.scale);
         const speed = 1 + heatNow * 2.5;
         m.position.y = CUBE_Y + (showHighlight && i === hi ? 1 : 0) + Math.sin(t * 1.2 * speed + u.phase) * 0.2;
-        if (gameMode === 'hidden_word') {
-          m.rotation.y = Math.PI / 4 + t * 0.55 + u.phase;
-          m.rotation.z = Math.sin(t * 0.8 + u.phase) * 0.1;
-        } else if (gameMode === 'word_scramble') {
-          m.rotation.y = Math.PI / 4 + Math.sin(t * 0.7 + u.phase) * 0.55;
-          m.rotation.z = (i % 2 === 0 ? 0.18 : -0.18) + Math.sin(t * 1.1 + u.phase) * 0.14;
-        } else if (gameMode === 'vi_to_en') {
-          m.rotation.y = Math.PI / 4 + (i === 1 || i === 2 ? t * 0.9 : Math.sin(t * 0.6 + u.phase) * 0.5);
-          m.rotation.x = Math.sin(t * 0.6 + u.phase) * 0.15;
-        } else {
-          // Quay chậm qua lại quanh hướng camera để luôn nhìn rõ mặt hình
-          m.rotation.y = Math.PI / 4 + Math.sin(t * 0.6 + u.phase) * 0.6;
-          m.rotation.x = Math.sin(t * 0.5 + u.phase) * 0.12;
-        }
+        // Quay chậm qua lại quanh hướng camera để luôn nhìn rõ mặt hình
+        m.rotation.y = Math.PI / 4 + Math.sin(t * 0.6 + u.phase) * 0.6;
+        m.rotation.x = Math.sin(t * 0.5 + u.phase) * 0.12;
       });
 
       updatePodiumGroup(podium, podiumStart === null ? 0 : t - podiumStart, isPodium);

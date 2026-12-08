@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRightLeft, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { QUIZ_LETTERS, QUIZ_OPTIONS } from './QuizView.jsx';
 
-const MIXED_SEQUENCE = ['quiz', 'word_scramble', 'vi_to_en', 'hidden_word'];
+const MIXED_SEQUENCE = ['quiz', 'word_scramble', 'hidden_word'];
 
 const SCRAMBLE_TILES = [
   { char: 'G', bg: '#7c3aed', ink: '#5b21b6', rot: -6 },
@@ -69,51 +69,6 @@ export function ModeLogo({ gameMode = 'quiz', size = 'md' }) {
     );
   }
 
-  if (gameMode === 'vi_to_en') {
-    if (isSm) {
-      return (
-        <div className="flex items-center gap-1.5 shrink-0" aria-label="Logo Dịch Việt Anh">
-          <span className="h-[36px] px-2.5 rounded-[10px] bg-[#f97316] text-white font-black text-[15px] flex items-center justify-center shadow-[0_3px_0_#c2410c]">
-            VI
-          </span>
-          <ArrowRightLeft className="w-4 h-4 text-[#0d9488]" strokeWidth={3} />
-          <span className="h-[36px] px-2.5 rounded-[10px] bg-[#0d9488] text-white font-black text-[15px] flex items-center justify-center shadow-[0_3px_0_#115e59]">
-            EN
-          </span>
-        </div>
-      );
-    }
-    return (
-      <div className="relative flex items-center gap-2 shrink-0 pr-1" aria-label="Logo Dịch Việt Anh">
-        <motion.div
-          animate={{ y: [0, -6, 0], rotate: [-4, -1, -4] }}
-          transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
-          className="w-[66px] h-[76px] rounded-[20px] bg-[#f97316] text-white flex flex-col items-center justify-center shadow-md"
-          style={{ boxShadow: '0 6px 0 #c2410c' }}
-        >
-          <span className="text-[12px] font-bold uppercase opacity-85">Tiếng</span>
-          <span className="text-[28px] font-black leading-none">VI</span>
-        </motion.div>
-        <motion.div
-          animate={{ scale: [1, 1.14, 1] }}
-          transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-          className="w-10 h-10 rounded-full bg-white border-2 border-[#5eead4] text-[#0d9488] flex items-center justify-center shadow-md -mx-3 z-10"
-        >
-          <ArrowRightLeft className="w-5 h-5" strokeWidth={2.8} />
-        </motion.div>
-        <motion.div
-          animate={{ y: [0, 6, 0], rotate: [4, 1, 4] }}
-          transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut', delay: 0.35 }}
-          className="w-[66px] h-[76px] rounded-[20px] bg-[#0d9488] text-white flex flex-col items-center justify-center shadow-md"
-          style={{ boxShadow: '0 6px 0 #115e59' }}
-        >
-          <span className="text-[12px] font-bold uppercase opacity-85">English</span>
-          <span className="text-[28px] font-black leading-none">EN</span>
-        </motion.div>
-      </div>
-    );
-  }
-
   if (gameMode === 'hidden_word') {
     return (
       <div className={`grid grid-cols-2 ${gapCls} shrink-0`} aria-label="Logo Lật ô chữ">
@@ -167,7 +122,6 @@ export function LobbyCommentVisual({ gameMode = 'quiz' }) {
       <div className="flex items-center gap-1.5 flex-wrap">
         <span className="h-8 px-2.5 rounded-[9px] bg-[#2f6fed] text-white text-[14px] font-black flex items-center justify-center">A–D</span>
         <span className="h-8 px-2.5 rounded-[9px] bg-[#7c3aed] text-white text-[14px] font-black flex items-center justify-center">Ghép</span>
-        <span className="h-8 px-2.5 rounded-[9px] bg-[#0d9488] text-white text-[14px] font-black flex items-center justify-center">EN</span>
         <span className="h-8 px-2.5 rounded-[9px] bg-[#ea580c] text-white text-[14px] font-black flex items-center justify-center">Ô chữ</span>
       </div>
     );
@@ -184,20 +138,6 @@ export function LobbyCommentVisual({ gameMode = 'quiz' }) {
             {ch}
           </span>
         ))}
-      </div>
-    );
-  }
-
-  if (gameMode === 'vi_to_en') {
-    return (
-      <div className="flex items-center gap-2">
-        <span className="h-9 px-3 rounded-[10px] bg-[#f97316] text-white text-[18px] font-black flex items-center justify-center shadow-[0_3px_0_#c2410c]">
-          VI
-        </span>
-        <ArrowRightLeft className="w-5 h-5 text-[#0d9488]" strokeWidth={3} />
-        <span className="h-9 px-3 rounded-[10px] bg-[#0d9488] text-white text-[18px] font-black flex items-center justify-center shadow-[0_3px_0_#115e59]">
-          EN
-        </span>
       </div>
     );
   }

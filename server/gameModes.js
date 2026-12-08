@@ -10,16 +10,6 @@ export function normalizeVietnamese(text) {
     .trim();
 }
 
-export function normalizeEnglish(text) {
-  return String(text ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[.,!?'"()[\]{}:;~`@#$%^&*_+=<>\/\\|\-]/g, ' ')
-    .replace(/[^\p{L}\p{N}\s]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 export function scrambleAnswer(answer) {
   const chars = Array.from(String(answer ?? '').trim().toUpperCase()).filter((ch) => !/\s/.test(ch));
   if (chars.length <= 1 || new Set(chars).size <= 1) {
@@ -55,33 +45,28 @@ function getTargetAnswer(question) {
   return '';
 }
 
+/** 3 mốc thời gian hỏi của game chữ, xếp theo số chữ cái của đáp án (không tính dấu cách, gạch nối). */
+export const WORD_DURATION_TIERS = [
+  { maxLetters: 7, sec: 30 },
+  { maxLetters: 14, sec: 45 },
+  { maxLetters: Infinity, sec: 60 }
+];
+
 /**
- * Tính thời lượng pha QUESTION linh hoạt cho các chế độ chữ dựa trên số ký tự & số tiếng/từ.
+ * Thời lượng pha QUESTION.
  * - Với `quiz` hoặc khi `settings.wordDynamicDuration === false`: dùng cố định `questionDurationSec`.
- * - Với `word_scramble`, `vi_to_en`, `hidden_word`: tự động co giãn từ ngắn (~15-18s), từ vừa (~20-28s)
- *   đến câu thành ngữ dài (~38-60s) để khán giả vừa kịp thả tim mở ô vừa kịp gõ đáp án.
+ * - Với `word_scramble`, `hidden_word`: lấy theo mốc trong `WORD_DURATION_TIERS`.
  */
 export function computeQuestionDurationSec(gameMode, question, settings = {}) {
-  const fixedSec = Math.max(5, Math.min(120, Number(settings.questionDurationSec) || 20));
+  const fixedSec = Math.round(Math.max(5, Math.min(120, Number(settings.questionDurationSec) || 20)));
   if (!question || gameMode === 'quiz' || settings.wordDynamicDuration === false) {
-    return Math.round(fixedSec);
+    return fixedSec;
   }
 
-  const target = getTargetAnswer(question);
-  const letters = Array.from(target).filter((c) => !/\s|-/.test(c)).length;
-  const words = target ? target.split(/\s+/).filter(Boolean).length : 1;
-  if (letters <= 0) return Math.round(fixedSec);
+  const letters = Array.from(getTargetAnswer(question)).filter((c) => !/\s|-/.test(c)).length;
+  if (letters <= 0) return fixedSec;
 
-  let sec = fixedSec;
-  if (gameMode === 'word_scramble') {
-    sec = 10 + letters * 1.25 + Math.max(0, words - 1) * 1.5;
-  } else if (gameMode === 'vi_to_en') {
-    sec = 11 + letters * 1.25 + Math.max(0, words - 1) * 2;
-  } else if (gameMode === 'hidden_word') {
-    sec = 14 + letters * 1.2 + Math.max(0, words - 1) * 1.3;
-  }
-
-  return Math.max(10, Math.min(120, Math.round(sec)));
+  return WORD_DURATION_TIERS.find((tier) => letters <= tier.maxLetters).sec;
 }
 
 /**
@@ -120,7 +105,7 @@ export function applyCharacterReveal(gameMode, question, modeState, count = 1) {
     return { revealedCount: toReveal, modeState };
   }
 
-  if (gameMode === 'hidden_word' || gameMode === 'vi_to_en') {
+  if (gameMode === 'hidden_word') {
     const answerChars = Array.from(getTargetAnswer(question).toUpperCase());
     const unrevealedTiles = (modeState.tiles || []).filter((t) => !t.isSpace && !t.isPunct && !t.revealed);
     const maxCanReveal = Math.max(0, unrevealedTiles.length - 1);
@@ -166,7 +151,7 @@ export function createModeState(gameMode, question, pendingReveals = 0) {
     return state;
   }
 
-  if (gameMode === 'hidden_word' || gameMode === 'vi_to_en') {
+  if (gameMode === 'hidden_word') {
     const answerChars = Array.from(getTargetAnswer(question).toUpperCase());
     const tiles = answerChars.map((ch, index) => {
       if (/\s/.test(ch)) {
@@ -219,7 +204,7 @@ export function revealAllModeState(gameMode, question, modeState) {
       tile.locked = true;
     }
     modeState.revealedCount = modeState.totalLetters || modeState.answerSlots.filter((s) => !s.isSpace).length;
-  } else if ((gameMode === 'hidden_word' || gameMode === 'vi_to_en') && Array.isArray(modeState.tiles)) {
+  } else if (gameMode === 'hidden_word' && Array.isArray(modeState.tiles)) {
     const answerChars = Array.from(getTargetAnswer(question).toUpperCase());
     let flipOrder = 0;
     for (const tile of modeState.tiles) {
@@ -239,13 +224,6 @@ export function revealAllModeState(gameMode, question, modeState) {
 
 export function matchWordComment(gameMode, question, comment) {
   if (!question) return { empty: true, correct: false, normalized: '' };
-
-  if (gameMode === 'vi_to_en') {
-    const normalized = normalizeEnglish(comment);
-    if (!normalized) return { empty: true, correct: false, normalized: '' };
-    const correct = normalizeEnglish(getTargetAnswer(question)) === normalized;
-    return { empty: false, correct, normalized };
-  }
 
   if (gameMode === 'word_scramble' || gameMode === 'hidden_word') {
     const normalized = normalizeVietnamese(comment);
@@ -269,19 +247,6 @@ export function sanitizeQuestionForClient(gameMode, question, modeState, isRevea
       hint: question.hint || '',
       letterCount: Array.from(String(question.answer || '').trim()).filter((c) => !/\s/.test(c)).length,
       ...(isReveal ? { answer: question.answer } : {})
-    };
-  }
-
-  if (type === 'vi_to_en') {
-    const target = getTargetAnswer(question);
-    return {
-      id: question.id,
-      type: 'vi_to_en',
-      category: question.category,
-      promptVi: question.promptVi,
-      partOfSpeech: question.partOfSpeech || '',
-      letterCount: Array.from(target).filter((c) => !/\s|-/.test(c)).length,
-      ...(isReveal ? { answer: target } : {})
     };
   }
 

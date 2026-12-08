@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const QUESTION_TYPES = Object.freeze(['quiz', 'word_scramble', 'vi_to_en', 'hidden_word']);
-export const GAME_MODES = Object.freeze(['mixed', 'quiz', 'word_scramble', 'vi_to_en', 'hidden_word']);
-export const TTS_ENGINES = Object.freeze(['edge', 'hybrid', 'local', 'browser']);
+export const QUESTION_TYPES = Object.freeze(['quiz', 'word_scramble', 'hidden_word']);
+export const GAME_MODES = Object.freeze(['mixed', 'quiz', 'word_scramble', 'hidden_word']);
+export const TTS_ENGINES = Object.freeze(['edge', 'hybrid', 'local']);
 
 export const DEFAULT_INTERMISSION_LINES = Object.freeze([
   'Nghỉ giải lao ít giây nhé cả nhà! Trận số {match} sắp bắt đầu, điểm số đã được làm mới cho tất cả mọi người!',
@@ -51,19 +51,6 @@ export const DEFAULT_MODE_VOICE_LINES = Object.freeze({
       'Mỗi người chỉ có một lượt chốt đáp án cho mỗi câu thôi nhé, suy nghĩ thật kỹ rồi hãy bình luận!',
       'Cả phòng cùng thả tim đều tay để khóa sẵn một chữ cái đúng vào đúng vị trí nhé!',
       'Trả lời đúng liên tiếp sẽ tích chuỗi thắng, cộng thưởng thêm tới phần trăm điểm cực hấp dẫn đấy!'
-    ])
-  }),
-  vi_to_en: Object.freeze({
-    intermissionLines: Object.freeze([
-      'Nghỉ giải lao ít giây nhé cả nhà! Trận dịch Việt sang Anh số {match} sắp bắt đầu, điểm đã về không cho tất cả!',
-      'Chuẩn bị bước vào trận đấu từ vựng tiếng Anh số {match} nào! Nhìn nghĩa tiếng Việt và số ô chữ để đoán thật chuẩn nhé!',
-      'Thư giãn một chút nhé mọi người! Bấm theo dõi kênh để cùng luyện phản xạ tiếng Anh mỗi ngày!'
-    ]),
-    randomMatchLines: Object.freeze([
-      'Nhìn từ tiếng Việt cùng số lượng ô chữ trên màn hình và bình luận đúng từ tiếng Anh nhé cả nhà!',
-      'Mỗi người chỉ có một lượt trả lời mỗi câu thôi nhé, đếm kỹ số ký tự và kiểm tra chính tả trước khi gửi nha!',
-      'Cả phòng cùng thả tim đều tay để lật mở một chữ cái gợi ý trên dãy ô chữ tiếng Anh nào!',
-      'Trả lời đúng nhanh và giữ chuỗi thắng liên tiếp để bứt phá lên dẫn đầu bảng xếp hạng nào!'
     ])
   }),
   hidden_word: Object.freeze({
@@ -134,10 +121,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
       word_scramble: {
         intermissionLines: [...DEFAULT_MODE_VOICE_LINES.word_scramble.intermissionLines],
         randomMatchLines: [...DEFAULT_MODE_VOICE_LINES.word_scramble.randomMatchLines]
-      },
-      vi_to_en: {
-        intermissionLines: [...DEFAULT_MODE_VOICE_LINES.vi_to_en.intermissionLines],
-        randomMatchLines: [...DEFAULT_MODE_VOICE_LINES.vi_to_en.randomMatchLines]
       },
       hidden_word: {
         intermissionLines: [...DEFAULT_MODE_VOICE_LINES.hidden_word.intermissionLines],

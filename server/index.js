@@ -403,12 +403,6 @@ export function createAppServer(options = {}) {
                   ? engine.currentQuestion.correctIndex
                   : Math.floor(Math.random() * 4);
                 engine.handleComment({ ...botUser, comment: OPTION_LETTERS[optIdx] });
-              } else if (mode === 'vi_to_en') {
-                const ans = engine.currentQuestion.answer || engine.currentQuestion.acceptedAnswers?.[0] || '';
-                const guess = isSmart && ans
-                  ? ans
-                  : ['hello', 'water', 'smile', 'friend', 'happy'][Math.floor(Math.random() * 5)];
-                engine.handleComment({ ...botUser, comment: guess });
               } else {
                 const ans = engine.currentQuestion.answer || '';
                 const guess = isSmart
@@ -620,7 +614,7 @@ export function createAppServer(options = {}) {
     const requestedMode = req.body?.gameMode;
     const modesToSeed = requestedMode
       ? (GAME_MODES.includes(requestedMode) ? [requestedMode] : null)
-      : ['word_scramble', 'vi_to_en', 'hidden_word'];
+      : ['word_scramble', 'hidden_word'];
     if (!modesToSeed) {
       return res.status(400).json({ error: `Chế độ chơi không hợp lệ: ${requestedMode}` });
     }

@@ -28,11 +28,7 @@ export function buildRevealLine(letter, correctText) {
 }
 
 export function buildWordRevealLine(gameMode, correctText) {
-  const label = gameMode === 'vi_to_en'
-    ? 'Đáp án tiếng Anh chuẩn'
-    : gameMode === 'hidden_word'
-      ? 'Ô chữ bí mật'
-      : 'Từ khóa chính xác';
+  const label = gameMode === 'hidden_word' ? 'Ô chữ bí mật' : 'Từ khóa chính xác';
   const templates = [
     `Hết giờ rồi! ${label} là ${correctText}.`,
     `Đáp án đúng của câu này là ${correctText}!`,
@@ -43,12 +39,6 @@ export function buildWordRevealLine(gameMode, correctText) {
 }
 
 export function buildLetterRevealLine(gameMode) {
-  if (gameMode === 'vi_to_en') {
-    return pickVariant('letter_reveal_vi_to_en', [
-      '^Một chữ cái gợi ý cho đáp án tham khảo vừa được mở ra!',
-      '^Tuyệt vời! Thêm một chữ cái gợi ý đã xuất hiện trên màn hình!'
-    ]);
-  }
   if (gameMode === 'word_scramble') {
     return pickVariant('letter_reveal_scramble', [
       '^Một chữ cái đã được khóa đúng vào vị trí đáp án!',
@@ -64,11 +54,9 @@ export function buildLetterRevealLine(gameMode) {
 export function buildModeAnnounceLine(questionNumber, gameType) {
   const label = gameType === 'word_scramble'
     ? 'Sắp xếp từ'
-    : gameType === 'vi_to_en'
-      ? 'Dịch Việt sang Anh'
-      : gameType === 'hidden_word'
-        ? 'Lật ô chữ bí mật'
-        : 'Trắc nghiệm A, B, C, D';
+    : gameType === 'hidden_word'
+      ? 'Lật ô chữ bí mật'
+      : 'Trắc nghiệm A, B, C, D';
   return pickVariant(`mode_announce_${gameType}`, [
     `Câu số ${questionNumber}: ${label}!`,
     `Chuẩn bị câu ${questionNumber}, thể loại ${label}!`
@@ -91,7 +79,7 @@ export function buildLeaderboardLine(topOrName, score) {
   const parts = [];
   top.slice(0, 3).forEach((p, idx) => {
     if (!p || p.score <= 0) return;
-    const rank = idx + 1;
+    const rank = Number(p.rank) || (idx + 1);
     const mult = Number(p.multiplier) || 1;
     const jump = Number(p.jump) || 0;
     const movedUp = Boolean(p.movedUp);
@@ -162,19 +150,19 @@ export function buildFiftyFiftyLine() {
   ]);
 }
 
-export function buildGiftLine({ name, giftName, effectText, tier, safeMode }) {
+export function buildGiftLine({ name, effectText, tier, safeMode }) {
   const hype = tier === 'small' ? '' : '^';
   if (safeMode) {
-    // Chế độ an toàn TikTok: cảm ơn tự nhiên, không đọc câu đổi quà lấy điểm/quyền lợi
+    // Chế độ an toàn TikTok: thông báo đặt ngôi sao hi vọng tự nhiên, không đọc câu đổi quà lấy điểm/quyền lợi
     const templates = [
-      `${hype}Cảm ơn ${name} rất nhiều đã ủng hộ phòng chơi nhé!`,
-      `${hype}Cảm ơn tấm lòng của ${name} nhé, chúc bạn chơi thật vui!`,
-      `${hype}Xin cảm ơn ${name} đã ghé thăm và tiếp lửa cho cả phòng!`,
-      `${hype}Quá tuyệt vời, cảm ơn ${name} nhiều nhé!`
+      `${hype}${name} vừa đặt ngôi sao hi vọng cho câu này!`,
+      `${hype}Tuyệt vời! ${name} đã đặt ngôi sao hi vọng rồi nhé!`,
+      `${hype}${name} vừa kích hoạt ngôi sao hi vọng, chúc bạn bứt phá!`,
+      `${hype}Quá đỉnh! ${name} đã đặt ngôi sao hi vọng cho lượt chơi!`
     ];
     return pickVariant('gift_safe', templates);
   }
-  return `${hype}Cảm ơn ${name} đã tặng ${giftName}! ${effectText}`;
+  return `${hype}${name} đã đặt ngôi sao hi vọng! ${effectText}`;
 }
 
 export function buildLobbyStartLine() {

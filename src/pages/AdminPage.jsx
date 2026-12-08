@@ -6,10 +6,9 @@ import {
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const GAME_MODE_META = [
-  { id: 'mixed', label: 'Đấu Trí Online (4 trong 1)', badge: '4 trong 1', summary: 'Bốc ngẫu nhiên cả 4 game • Quà đồng nhất: x2 • x3 • 🛡️ Khiên • x5 ⭐' },
+  { id: 'mixed', label: 'Đấu Trí Online (3 trong 1)', badge: '3 trong 1', summary: 'Bốc ngẫu nhiên cả 3 game • Quà đồng nhất: x2 • x3 • 🛡️ Khiên • x5 ⭐' },
   { id: 'quiz', label: 'Trắc nghiệm A/B/C/D', badge: 'Quiz', summary: '50/50 (Tim) • Quà: x2 • x3 • 🛡️ Khiên • x5' },
   { id: 'word_scramble', label: 'Sắp xếp từ', badge: 'Ghép chữ', summary: '+10 tim mở chữ • Quà: x2 • x3 • 🛡️ Khiên • x5' },
-  { id: 'vi_to_en', label: 'Dịch Việt → Anh', badge: 'Việt-Anh', summary: '+10 tim mở chữ • Quà: x2 • x3 • 🛡️ Khiên • x5' },
   { id: 'hidden_word', label: 'Lật ô chữ', badge: 'Ô chữ ẩn', summary: 'Tự lật theo giây & +10 tim mở chữ • Quà: x2 • x3 • 🛡️ Khiên • x5' }
 ];
 const QUESTION_TYPE_META = GAME_MODE_META.filter(m => m.id !== 'mixed');
@@ -22,9 +21,7 @@ function makeEmptyQuestion(type = 'quiz', category = 'Kiến thức chung') {
     options: ['', '', '', ''],
     correctIndex: 0,
     answer: '',
-    hint: '',
-    promptVi: '',
-    partOfSpeech: ''
+    hint: ''
   };
 }
 
@@ -265,15 +262,6 @@ export default function AdminPage() {
         hint: form.hint || ''
       };
     }
-    if (t === 'vi_to_en') {
-      return {
-        type: 'vi_to_en',
-        category: form.category,
-        promptVi: form.promptVi,
-        partOfSpeech: form.partOfSpeech || '',
-        answer: form.answer
-      };
-    }
     return {
       type: 'quiz',
       category: form.category,
@@ -365,7 +353,6 @@ export default function AdminPage() {
       q.question,
       q.answer,
       q.hint,
-      q.promptVi
     ].filter(Boolean).join(' ').toLowerCase();
     return haystack.includes(needle);
   });
@@ -578,15 +565,6 @@ export default function AdminPage() {
                             ))}
                           </div>
                         </>
-                      ) : liveType === 'vi_to_en' ? (
-                        <>
-                          <div className="text-sm font-bold text-white mt-1.5">
-                            “{liveQ.promptVi}” {liveQ.partOfSpeech ? `(${liveQ.partOfSpeech})` : ''}
-                          </div>
-                          <div className="text-xs text-emerald-400 font-bold mt-1">
-                            Đáp án: {liveFullQ?.answer || liveQ.answer || '—'}
-                          </div>
-                        </>
                       ) : (
                         <>
                           <div className="text-sm font-bold text-emerald-400 mt-1.5">
@@ -724,7 +702,7 @@ export default function AdminPage() {
                           setSimWordComment('');
                         }
                       }}
-                      placeholder={activeGameMode === 'vi_to_en' ? 'Gõ từ tiếng Anh...' : 'Gõ từ khóa đáp án...'}
+                      placeholder="Gõ từ khóa đáp án..."
                       className="flex-1 bg-[#0c0f1a] border border-slate-700 rounded-lg px-3 py-1.5 text-xs"
                     />
                     <button
@@ -901,7 +879,7 @@ export default function AdminPage() {
                     <span className="leading-relaxed">
                       ⚡ Tự co giãn thời gian hỏi theo độ dài từ / thành ngữ
                       <span className="block text-[11px] font-normal text-slate-400 mt-0.5">
-                        Từ ngắn (~3–5 chữ): ~15–18s • Từ vừa (~7–12 chữ): ~20–30s • Cụm dài & thành ngữ (~16–32 chữ): ~36–60s.
+                        Ngắn (tối đa 7 chữ cái): 30s • Vừa (8–14 chữ cái): 45s • Dài (từ 15 chữ cái): 60s.
                       </span>
                     </span>
                   </label>
@@ -1081,15 +1059,13 @@ export default function AdminPage() {
                     className="w-full bg-[#151929] border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 font-semibold"
                   >
                     <option value="edge">☁️ Edge Neural Online — Nhẹ máy, 0 MB RAM (Tắt hẳn CIT Local được) ⭐</option>
-                    <option value="hybrid">⚡ Song song (Local + Edge) — Điểm nhấn dùng Local, câu thường/lúc bận chạy Edge</option>
+                    <option value="hybrid">🎙️ Dẫn đôi (Local + Edge) — MC nữ Local và MC nam Edge thay phiên nhau</option>
                     <option value="local">🖥️ Ưu tiên Local CIT Voice Studio (127.0.0.1:8001 — Tự dự phòng sang Edge nếu tắt)</option>
-                    <option value="browser">🌐 Giọng hệ thống Trình duyệt (Web Speech — Siêu nhẹ, không cần mạng)</option>
                   </select>
                   <p className="text-[11px] text-slate-400 leading-relaxed">
                     {(settings.audio.ttsEngine || 'edge') === 'edge' && '💡 Đang dùng 100% đám mây Edge Neural: bạn có thể tắt hẳn ứng dụng CIT Voice Studio dưới máy để giải phóng vài GB RAM.'}
-                    {settings.audio.ttsEngine === 'hybrid' && '⚡ Chế độ Song song: các câu quan trọng (Top 3, Vinh danh, Quà tặng) đọc bằng CIT Local khi rảnh; các câu thường hoặc câu gối nhau chạy song song trên Edge Online để giảm tải CPU/RAM và không bao giờ trễ nhịp.'}
+                    {settings.audio.ttsEngine === 'hybrid' && '🎙️ Hai MC thay phiên từng câu: nữ đọc bằng CIT Local (theo giọng MC chính), nam Nam Minh đọc bằng Edge Online. Tắt CIT thì MC nữ chuyển sang Hoài My của Edge.'}
                     {settings.audio.ttsEngine === 'local' && '🖥️ Ưu tiên gọi CIT Voice Studio cổng 8001 cho mọi câu; nếu bạn tắt CIT giữa chừng, hệ thống tự chuyển sang Edge Online để không bị mất tiếng.'}
-                    {settings.audio.ttsEngine === 'browser' && '🌐 Đọc trực tiếp bằng giọng tiếng Việt có sẵn của macOS/Windows trên trình duyệt, không tốn RAM và không tốn băng thông.'}
                   </p>
                 </div>
 
@@ -1426,14 +1402,6 @@ export default function AdminPage() {
                       ))}
                     </div>
                   </>
-                ) : newQ.type === 'vi_to_en' ? (
-                  <>
-                    <div className="grid grid-cols-3 gap-2">
-                      <input value={newQ.promptVi} onChange={e => setNewQ({ ...newQ, promptVi: e.target.value })} placeholder="Từ tiếng Việt (VD: Kiên nhẫn)" className="col-span-2 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
-                      <input value={newQ.partOfSpeech} onChange={e => setNewQ({ ...newQ, partOfSpeech: e.target.value })} placeholder="Từ loại (adj/n)" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
-                    </div>
-                    <input value={newQ.answer} onChange={e => setNewQ({ ...newQ, answer: e.target.value })} placeholder="Đáp án tiếng Anh cố định (VD: patient)" className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
-                  </>
                 ) : (
                   <>
                     <input value={newQ.answer} onChange={e => setNewQ({ ...newQ, answer: e.target.value })} placeholder="Từ khóa đáp án (2–40 ký tự, VD: HẢI CẨU)" className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-1.5" />
@@ -1474,7 +1442,6 @@ export default function AdminPage() {
                 </div>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
                   CSV hỗ trợ: <code>type,category,answer,hint</code> (word_scramble / hidden_word) •{' '}
-                  <code>type,category,promptVi,partOfSpeech,answer</code> (vi_to_en) •{' '}
                   hoặc <code>category,question,optionA,optionB,optionC,optionD,correct</code> (quiz).
                 </p>
                 <textarea
@@ -1522,15 +1489,6 @@ export default function AdminPage() {
                                 {LETTERS[idx]}. {opt}
                               </span>
                             ))}
-                          </div>
-                        </>
-                      ) : qType === 'vi_to_en' ? (
-                        <>
-                          <div className="text-xs font-bold mt-0.5">
-                            {q.promptVi} {q.partOfSpeech ? <span className="text-slate-400">({q.partOfSpeech})</span> : null}
-                          </div>
-                          <div className="text-[11px] text-emerald-400 font-bold mt-1">
-                            → {q.answer || q.acceptedAnswers?.[0] || ''}
                           </div>
                         </>
                       ) : (
@@ -1597,19 +1555,6 @@ export default function AdminPage() {
                     />
                   ))}
                 </div>
-              </>
-            ) : editingQ.type === 'vi_to_en' ? (
-              <>
-                <div className="grid grid-cols-3 gap-2">
-                  <input value={editingQ.promptVi} onChange={e => setEditingQ({ ...editingQ, promptVi: e.target.value })} placeholder="Từ tiếng Việt" className="col-span-2 bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
-                  <input value={editingQ.partOfSpeech} onChange={e => setEditingQ({ ...editingQ, partOfSpeech: e.target.value })} placeholder="Từ loại" className="bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2" />
-                </div>
-                <input
-                  value={editingQ.answer || ''}
-                  onChange={e => setEditingQ({ ...editingQ, answer: e.target.value })}
-                  placeholder="Đáp án tiếng Anh cố định (VD: patient)"
-                  className="w-full bg-[#0c0f1a] border border-slate-700 rounded-lg px-2.5 py-2"
-                />
               </>
             ) : (
               <>

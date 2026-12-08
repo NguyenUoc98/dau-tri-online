@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { QUESTION_TYPES } from './settingsStore.js';
-import { normalizeVietnamese, normalizeEnglish } from './gameModes.js';
+import { normalizeVietnamese } from './gameModes.js';
 
 const VALID_TYPES = new Set(QUESTION_TYPES);
 
@@ -52,37 +52,6 @@ export function validateQuestion(raw) {
         category,
         answer,
         hint
-      }
-    };
-  }
-
-  if (type === 'vi_to_en') {
-    const promptVi = String(raw.promptVi ?? '').trim();
-    if (!promptVi) {
-      return { ok: false, error: 'Từ/cụm từ tiếng Việt không được để trống' };
-    }
-    const partOfSpeech = String(raw.partOfSpeech ?? '').trim();
-    let candidate = String(raw.answer ?? '').trim();
-    if (!candidate) {
-      if (Array.isArray(raw.acceptedAnswers)) {
-        candidate = String(raw.acceptedAnswers.find((x) => String(x ?? '').trim()) ?? '').trim();
-      } else if (typeof raw.acceptedAnswers === 'string') {
-        candidate = String(raw.acceptedAnswers.split('|')[0] ?? '').trim();
-      }
-    }
-    const nonSpace = candidate.replace(/\s+/g, '');
-    if (!candidate || nonSpace.length < 1 || candidate.length > 40 || !normalizeEnglish(candidate).replace(/\s+/g, '')) {
-      return { ok: false, error: 'Đáp án tiếng Anh cố định phải dài 1–40 ký tự hợp lệ' };
-    }
-    return {
-      ok: true,
-      value: {
-        id: raw.id ? String(raw.id).trim() : `ve-${crypto.randomBytes(4).toString('hex')}`,
-        type: 'vi_to_en',
-        category,
-        promptVi,
-        partOfSpeech,
-        answer: candidate
       }
     };
   }
@@ -164,8 +133,7 @@ export function parseCsvQuestions(csvText) {
   let startIdx = 0;
   let headerMap = null;
   const firstFields = parseCsvLine(lines[0]).map(f => f.toLowerCase());
-  const isTranslateHeader = firstFields.includes('promptvi') && (firstFields.includes('answer') || firstFields.includes('acceptedanswers'));
-  if (firstFields.includes('type') || (firstFields[0] === 'category' && firstFields[1] === 'question') || isTranslateHeader) {
+  if (firstFields.includes('type') || (firstFields[0] === 'category' && firstFields[1] === 'question')) {
     startIdx = 1;
     headerMap = new Map(firstFields.map((h, idx) => [h, idx]));
   }
@@ -181,7 +149,7 @@ export function parseCsvQuestions(csvText) {
     const cols = parseCsvLine(lines[i]);
     const headerType = headerMap?.has('type') ? readCol(cols, 'type').toLowerCase() : '';
     const firstColLower = (cols[0] ?? '').trim().toLowerCase();
-    const detectedType = headerType || (isTranslateHeader ? 'vi_to_en' : (VALID_TYPES.has(firstColLower) ? firstColLower : 'quiz'));
+    const detectedType = headerType || (VALID_TYPES.has(firstColLower) ? firstColLower : 'quiz');
 
     let payload;
     if (detectedType === 'word_scramble' || detectedType === 'hidden_word') {
@@ -194,22 +162,6 @@ export function parseCsvQuestions(csvText) {
         category: readCol(cols, 'category', 1),
         answer: readCol(cols, 'answer', 2),
         hint: readCol(cols, 'hint', 3)
-      };
-    } else if (detectedType === 'vi_to_en') {
-      if (!headerMap && cols.length < 4) {
-        errors.push(`Dòng ${i + 1}: Thiếu cột (cần type,category,promptVi,[partOfSpeech,]answer)`);
-        continue;
-      }
-      const hasPos = headerMap ? headerMap.has('partofspeech') : cols.length >= 5;
-      const rawAns = headerMap
-        ? (readCol(cols, 'answer') || readCol(cols, 'acceptedanswers'))
-        : (hasPos ? cols[4] : cols[3]);
-      payload = {
-        type: 'vi_to_en',
-        category: readCol(cols, 'category', 1),
-        promptVi: readCol(cols, 'promptvi', 2),
-        partOfSpeech: hasPos ? readCol(cols, 'partofspeech', 3) : '',
-        answer: String(rawAns ?? '').split('|')[0].trim()
       };
     } else {
       const hasTypePrefix = headerMap?.has('type') || firstColLower === 'quiz';

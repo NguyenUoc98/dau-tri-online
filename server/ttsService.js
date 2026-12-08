@@ -45,25 +45,6 @@ export function splitText(text, max = 220) {
   return chunks;
 }
 
-async function googleTtsFallback(text, timeoutMs = 4000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q=${encodeURIComponent(text)}`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0' }
-    });
-    if (!res.ok) return null;
-    const arr = await res.arrayBuffer();
-    return arr.byteLength > 0 ? Buffer.from(arr) : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export class TtsService {
   constructor(options = {}) {
     this.baseUrl = String(options.baseUrl || DEFAULT_CIT_URL).replace(/\/+$/, '');
@@ -71,7 +52,10 @@ export class TtsService {
     this.citTimeoutMs = options.citTimeoutMs || options.timeoutMs || 9000;
     this.edgeTimeoutMs = options.edgeTimeoutMs || 6500;
     this.edgeMaxAttempts = options.edgeMaxAttempts || 3;
-    this.edgeRetryBudgetMs = options.edgeRetryBudgetMs || 8500;
+    // Chỉ gửi lại yêu cầu mới trong khoảng này, để cả lượt Edge kết thúc trước ~9.5s
+    this.edgeRetryBudgetMs = options.edgeRetryBudgetMs || 3000;
+    this.edgeHedgeMs = options.edgeHedgeMs || 2000;
+    this.citFallbackWaitMs = options.citFallbackWaitMs || 6000;
     this.citCooldownMs = options.citCooldownMs ?? 20_000;
 
     // Cho phép truyền hàm giả lập trong unit test
@@ -144,37 +128,38 @@ export class TtsService {
   /**
    * Tổng hợp giọng đọc theo chế độ `opts.engine`:
    * - `edge`: 100% Cloud Edge Neural TTS (0 MB RAM local, cho phép tắt hẳn CIT Voice Studio).
-   * - `hybrid`: Song song thông minh — câu điểm nhấn (`priority === 'high'`) dùng Local CIT khi rảnh;
-   *   các câu thường hoặc câu tới lúc CIT đang bận / đang tắt sẽ chạy song song ngay qua Edge Online.
+   * - `hybrid`: Dẫn đôi — giọng nữ đọc bằng Local CIT, giọng nam đọc bằng Edge Online
+   *   (client xen kẽ hai giọng theo từng câu). CIT tắt/lỗi thì toàn bộ về luồng Edge (MC nữ chuyển sang Edge nữ).
    * - `local`: Ưu tiên Local CIT cho mọi câu; nếu CIT tắt/lỗi tự động chuyển sang Edge để không mất tiếng.
-   * - `browser`: Trình duyệt tự phát qua Web Speech API (server trả null).
+   * Mọi chế độ: Edge chậm quá 2s thì gửi thêm một yêu cầu song song; không dùng Google Dịch dự phòng.
+   * Riêng `hybrid`, nếu Edge lỗi thì trả `null` để im lặng câu đó (không đổi sang giọng CIT khác).
    */
   async synthesize(rawText, rawVoice = DEFAULT_CIT_VOICE, opts = {}) {
     const text = String(rawText || '').trim().slice(0, 360);
     if (!text) return null;
 
-    const engine = ['edge', 'hybrid', 'local', 'browser'].includes(opts.engine)
+    const engine = ['edge', 'hybrid', 'local'].includes(opts.engine)
       ? opts.engine
       : 'edge';
-    if (engine === 'browser') return null;
 
     const rate = this._normalizeRate(opts.rate);
     const temperature = this._normalizeTemperature(opts.temperature);
     const pitch = this._normalizePitch(opts.pitch);
     const hype = Boolean(opts.hype);
-    const priority = opts.priority === 'high' ? 'high' : 'medium';
 
     const citVoice = this._toCitVoice(rawVoice);
     const edgeVoice = this._toEdgeVoice(rawVoice);
 
+    // CIT cùng giới tính đọc thay khi Edge lỗi
+    const citBackup = () => this._citBackup(text, citVoice, rate, temperature);
+
     if (engine === 'edge') {
-      return this._synthesizeViaEdgeCached(text, edgeVoice, rate, pitch, hype);
+      return this._synthesizeViaEdgeCached(text, edgeVoice, rate, pitch, hype, citBackup);
     }
 
     const citAvailable = Date.now() >= this._citDownUntil;
-    const shouldTryCit = engine === 'local'
-      ? citAvailable
-      : (citAvailable && priority === 'high' && !this._citBusy);
+    // Hybrid là dẫn đôi: MC nữ đọc bằng CIT (xếp hàng nếu đang bận để không đổi giọng), MC nam đọc bằng Edge
+    const shouldTryCit = citAvailable && (engine === 'local' || !this.isMaleVoice(rawVoice));
 
     if (shouldTryCit) {
       const citBuf = await this._synthesizeViaCitCached(text, citVoice, rate, temperature);
@@ -183,8 +168,21 @@ export class TtsService {
       }
     }
 
-    // Dự phòng tức thời hoặc chia tải song song qua Edge Neural Online
-    return this._synthesizeViaEdgeCached(text, edgeVoice, rate, pitch, hype);
+    // Edge Neural Online: MC nam của hybrid (nếu Edge lỗi thì im lặng, không fallback CIT/Google),
+    // hoặc luồng Edge khi CIT tắt/lỗi ở chế độ hybrid/local
+    return this._synthesizeViaEdgeCached(text, edgeVoice, rate, pitch, hype, null);
+  }
+
+  async _citBackup(text, citVoice, speed, temperature) {
+    let timer;
+    const buf = await Promise.race([
+      this._synthesizeViaCitCached(text, citVoice, speed, temperature),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), this.citFallbackWaitMs);
+      })
+    ]);
+    clearTimeout(timer);
+    return buf;
   }
 
   async _synthesizeViaCitCached(text, citVoice, speed, temperature) {
@@ -224,7 +222,7 @@ export class TtsService {
     return resultPromise;
   }
 
-  async _synthesizeViaEdgeCached(text, edgeVoice, rate, pitch, hype) {
+  async _synthesizeViaEdgeCached(text, edgeVoice, rate, pitch, hype, citBackup = null) {
     const cacheKey = `edge|${edgeVoice}|${rate}|${pitch}|${hype ? 1 : 0}::${text}`;
     if (this.cache.has(cacheKey)) {
       const cached = this.cache.get(cacheKey);
@@ -244,11 +242,14 @@ export class TtsService {
     const parts = splitText(text, 200);
     const buffers = [];
     for (const part of parts) {
-      let buf = await this._edgeSynthesizeWithRetry(part, edgeVoice, rate, pitch, hype);
-      if (!buf && edgeVoice === EDGE_FEMALE_VOICE) {
-        buf = await googleTtsFallback(part, 4000);
+      const buf = await this._edgeSynthesizeWithRetry(part, edgeVoice, rate, pitch, hype);
+      if (!buf) {
+        if (citBackup) {
+          const citBuf = await citBackup();
+          if (citBuf && citBuf.length > 0) return citBuf;
+        }
+        return null;
       }
-      if (!buf) return null;
       buffers.push(buf);
     }
     const merged = Buffer.concat(buffers);
@@ -286,14 +287,34 @@ export class TtsService {
     }
   }
 
-  async _edgeSynthesizeWithRetry(text, voice, rate, pitch, hype) {
-    const started = Date.now();
-    for (let attempt = 0; attempt < this.edgeMaxAttempts; attempt++) {
-      if (attempt > 0 && Date.now() - started > this.edgeRetryBudgetMs) break;
-      const buf = await this._edgeSynthesize(text, voice, rate, pitch, hype);
-      if (buf && buf.length > 0) return buf;
-    }
-    return null;
+  /** Quá `edgeHedgeMs` chưa có tiếng thì gửi thêm một yêu cầu song song, lấy cái nào xong trước. */
+  _edgeSynthesizeWithRetry(text, voice, rate, pitch, hype) {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      let attempts = 0;
+      let running = 0;
+      let done = false;
+      let hedgeTimer;
+      const finish = (buf) => {
+        done = true;
+        clearTimeout(hedgeTimer);
+        resolve(buf);
+      };
+      const launch = async () => {
+        attempts++;
+        running++;
+        const buf = await this._edgeSynthesize(text, voice, rate, pitch, hype);
+        running--;
+        if (done) return;
+        if (buf && buf.length > 0) return finish(buf);
+        if (attempts < this.edgeMaxAttempts && Date.now() - started <= this.edgeRetryBudgetMs) void launch();
+        else if (running === 0) finish(null);
+      };
+      void launch();
+      hedgeTimer = setTimeout(() => {
+        if (!done && attempts < this.edgeMaxAttempts) void launch();
+      }, this.edgeHedgeMs);
+    });
   }
 
   async _edgeSynthesize(text, voice, rate, pitch, hype) {

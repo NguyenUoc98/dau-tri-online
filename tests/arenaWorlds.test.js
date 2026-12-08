@@ -24,12 +24,6 @@ const PALETTES = {
     accentMats: [0x5b21b6, 0x7c3aed, 0xd946ef, 0xf59e0b, 0xd5dce8],
     cars: [0x7c3aed, 0xd946ef, 0x6366f1, 0xf59e0b, 0xffffff, 0xa855f7]
   },
-  vi_to_en: {
-    ground: 0xe3f4f1, road: 0xcfe8e3, plaza: 0xf4fbf9, stageTrim: 0x115e59,
-    stagePanels: [0xf97316, 0x0d9488, 0x10b981, 0x0284c7],
-    accentMats: [0x115e59, 0x0d9488, 0x10b981, 0xf97316, 0xd5dce8],
-    cars: [0x0d9488, 0x10b981, 0xf97316, 0x0284c7, 0xffffff, 0x14b8a6]
-  },
   hidden_word: {
     ground: 0xf7ecdf, road: 0xead8c3, plaza: 0xfef9f2, stageTrim: 0x9a3412,
     stagePanels: [0x1e293b, 0xea580c, 0xf59e0b, 0x1e293b],
@@ -38,10 +32,10 @@ const PALETTES = {
   }
 };
 
-test('buildWorld builds 4 distinct Three.js 3D worlds and animates cleanly without NaN transforms', () => {
+test('buildWorld builds 3 distinct Three.js 3D worlds and animates cleanly without NaN transforms', () => {
   const counts = {};
 
-  for (const mode of ['quiz', 'word_scramble', 'vi_to_en', 'hidden_word']) {
+  for (const mode of ['quiz', 'word_scramble', 'hidden_word']) {
     const scene = new THREE.Scene();
     const hemi = new THREE.HemisphereLight(0xffffff, 0xd6deec, 1.9);
     scene.add(hemi);
@@ -85,6 +79,5 @@ test('buildWorld builds 4 distinct Three.js 3D worlds and animates cleanly witho
 
   // Distinct scene structures across modes
   assert.notEqual(counts.quiz, counts.word_scramble);
-  assert.notEqual(counts.word_scramble, counts.vi_to_en);
-  assert.notEqual(counts.vi_to_en, counts.hidden_word);
+  assert.notEqual(counts.word_scramble, counts.hidden_word);
 });

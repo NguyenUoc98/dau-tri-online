@@ -629,18 +629,25 @@ export class AudioEngine {
     return ['Hải Đăng', 'Minh Triết', 'Đức Trí', 'vi-VN-NamMinhNeural'].includes(String(voice || '').trim());
   }
 
-  _parseParts(text) {
+  /** Giọng của MC dẫn câu kế tiếp. Chế độ hybrid có 2 MC thay phiên nhau, các chế độ khác dùng giọng đã chọn */
+  _nextMcVoice() {
     const engine = this.settings.ttsEngine || 'edge';
-    const defaultMale = engine === 'edge' ? 'vi-VN-NamMinhNeural' : 'Hải Đăng';
-    let voice = this.settings.ttsVoice || (engine === 'edge' ? 'vi-VN-HoaiMyNeural' : 'Mỹ Duyên');
+    const main = this.settings.ttsVoice || (engine === 'edge' ? 'vi-VN-HoaiMyNeural' : 'Mỹ Duyên');
+    if (engine !== 'hybrid') return main;
+    if (!this._lastMcWasMale) return 'vi-VN-NamMinhNeural';
+    return this._isMaleVoice(main) ? 'Mỹ Duyên' : main;
+  }
+
+  _parseParts(text, mcVoice = this._nextMcVoice()) {
+    const engine = this.settings.ttsEngine || 'edge';
+    const defaultMale = engine === 'local' ? 'Hải Đăng' : 'vi-VN-NamMinhNeural';
+    let voice = mcVoice;
     const out = [];
     for (let raw of String(text || '').split('|')) {
       raw = raw.trim();
       const sp = /^(M|F):\s*/.exec(raw);
       if (sp) {
-        voice = sp[1] === 'M'
-          ? defaultMale
-          : (this.settings.ttsVoice || (engine === 'edge' ? 'vi-VN-HoaiMyNeural' : 'Mỹ Duyên'));
+        voice = sp[1] === 'M' ? defaultMale : mcVoice;
         raw = raw.slice(sp[0].length);
       }
       const hype = raw.startsWith('^');
@@ -666,7 +673,6 @@ export class AudioEngine {
   }
 
   prefetch(text, priority = 'medium') {
-    if ((this.settings.ttsEngine || 'edge') === 'browser') return;
     for (const p of this._parseParts(text)) {
       const url = this._ttsUrl(p, priority);
       if (this._prefetched.has(url)) continue;
@@ -710,23 +716,18 @@ export class AudioEngine {
 
     this._ttsSpeaking = true;
 
+    // Chốt MC cho câu này rồi đổi lượt, để câu tải trước bên dưới dùng giọng của MC còn lại
+    const mcVoice = this._nextMcVoice();
+    this._lastMcWasMale = this._isMaleVoice(mcVoice);
+
     // Prefetch upcoming line while speaking current one
     const upcoming = this._priorityQueue[0] ?? this._normalQueue[0];
     if (upcoming) this.prefetch(upcoming.text, upcoming.priority);
 
     try {
-      const engine = this.settings.ttsEngine || 'edge';
-      for (const part of this._parseParts(line.text)) {
+      for (const part of this._parseParts(line.text, mcVoice)) {
         if (!this.isSpeaker) break;
-        if (engine === 'browser') {
-          await this._playWebSpeechFallback(part.text);
-          continue;
-        }
-        const ok = await this._playPart(part, line.priority);
-        // Dự phòng Web Speech cho giọng nữ nếu cả Local và Cloud đều mất kết nối
-        if (!ok && !this._isMaleVoice(part.voice)) {
-          await this._playWebSpeechFallback(part.text);
-        }
+        await this._playPart(part, line.priority);
       }
     } finally {
       this._currentAudio = null;
@@ -772,8 +773,8 @@ export class AudioEngine {
 
   async _playPart(part, priority = 'medium') {
     const controller = new AbortController();
-    // Máy chủ có thể thử lại Edge TTS vài lần (tối đa ~9 giây) trước khi trả kết quả
-    const timer = setTimeout(() => controller.abort(), 14000);
+    // Tệ nhất máy chủ đi hết chuỗi dự phòng: Edge ~9.5s, CIT 6s, Google 4s
+    const timer = setTimeout(() => controller.abort(), 20_000);
     try {
       const res = await fetch(this._ttsUrl(part, priority), { signal: controller.signal });
       clearTimeout(timer);
@@ -811,37 +812,5 @@ export class AudioEngine {
       clearTimeout(timer);
       return false;
     }
-  }
-
-  _playWebSpeechFallback(text) {
-    return new Promise((resolve) => {
-      if (!('speechSynthesis' in window)) return resolve();
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(guard);
-        this._setDucking(false);
-        resolve();
-      };
-      const guard = setTimeout(() => {
-        try { window.speechSynthesis.cancel(); } catch {}
-        done();
-      }, 12_000);
-      try {
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'vi-VN';
-        utter.volume = Math.max(0, Math.min(1, this.settings.ttsVolume));
-        utter.rate = this.settings.ttsRate ?? 1.3;
-        const viVoice = window.speechSynthesis.getVoices().find(v => v.lang?.toLowerCase().startsWith('vi'));
-        if (viVoice) utter.voice = viVoice;
-        utter.onend = done;
-        utter.onerror = done;
-        this._setDucking(true);
-        window.speechSynthesis.speak(utter);
-      } catch {
-        done();
-      }
-    });
   }
 }
